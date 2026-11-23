@@ -154,9 +154,12 @@ export default function Import() {
     const vehicleByPlate = new Map()
     const vehicleIdByCode = new Map()
     vehicleKeys.forEach((v) => {
-      vehicleByCode.set(v.code.toUpperCase(), { id: v.id, code: v.code.toUpperCase() })
-      vehicleByPlate.set(v.registration_plate.toUpperCase(), { id: v.id, code: v.code.toUpperCase() })
-      vehicleIdByCode.set(v.code.toUpperCase(), v.id)
+      const codeUpper = v.code.toUpperCase()
+      const plateUpper = (v.registration_plate || '').toUpperCase()
+      const entry = { id: v.id, code: codeUpper, registration_plate: plateUpper }
+      vehicleByCode.set(codeUpper, entry)
+      if (plateUpper) vehicleByPlate.set(plateUpper, entry)
+      vehicleIdByCode.set(codeUpper, v.id)
     })
 
     return { categoryById, categoryIds, vehicleByCode, vehicleByPlate, vehicleIdByCode }
@@ -290,6 +293,15 @@ export default function Import() {
         })),
       ]
     }
+    if (importType === 'vehicle_updates') {
+      return [
+        { value: IGNORE_TARGET, label: t('import.ignoreColumn') },
+        ...VEHICLE_TARGETS.map((x) => ({
+          value: x.key,
+          label: t(x.labelKey),
+        })),
+      ]
+    }
     return [
       { value: IGNORE_TARGET, label: t('import.ignoreColumn') },
       ...CHARGE_BASE_TARGETS.map((x) => ({
@@ -323,15 +335,18 @@ export default function Import() {
     const list = []
     validation.rows.forEach((row) => {
       row.issues.forEach((iss) => {
+        const isVehicleMode = importType === 'vehicles' || importType === 'vehicle_updates'
         list.push({
           rowNumber: row.rowNumber,
           code: row.code || '',
           field: iss.field,
           fieldLabel: iss.field === 'code'
             ? t('import.fields.code')
-            : importType === 'vehicles' && vehicleLabelByKey[iss.field]
-              ? t(vehicleLabelByKey[iss.field])
-              : t('import.chargeIssueField'),
+            : iss.field === 'row'
+              ? t('import.rowCol')
+              : isVehicleMode && vehicleLabelByKey[iss.field]
+                ? t(vehicleLabelByKey[iss.field])
+                : t('import.chargeIssueField'),
           message: t(iss.key, { value: iss.value, code: iss.code, column: iss.column }),
         })
       })
@@ -408,6 +423,55 @@ export default function Import() {
               await vehiclesApi.create(payload)
               added.count++
             }
+          } catch (err) {
+            failures.push({
+              rowNumber: row.rowNumber,
+              code: row.code,
+              message: err?.message || t('import.errors.commitFailed'),
+            })
+          }
+        }
+      } else if (importType === 'vehicle_updates') {
+        const toProcess = validation.rows.filter((r) => r.status === 'update')
+        setProgress({ done: 0, total: toProcess.length })
+
+        const fuelTypeCache = new Map()
+        const resolveFuelType = async (rawName) => {
+          const key = String(rawName ?? '').trim().toLowerCase()
+          if (!key) return null
+          if (!fuelTypeCache.has(key)) {
+            fuelTypeCache.set(key, await fuelTypesApi.resolveByName(rawName))
+          }
+          return fuelTypeCache.get(key)
+        }
+
+        const vehicleTypeCache = new Map()
+        const resolveVehicleType = async (rawName) => {
+          const key = String(rawName ?? '').trim().toLowerCase()
+          if (!key) return null
+          if (!vehicleTypeCache.has(key)) {
+            vehicleTypeCache.set(key, await vehicleTypesApi.resolveByName(rawName))
+          }
+          return vehicleTypeCache.get(key)
+        }
+
+        for (let i = 0; i < toProcess.length; i++) {
+          const row = toProcess[i]
+          setProgress({ done: i + 1, total: toProcess.length })
+          try {
+            const payload = { ...row.updates }
+            if ('fuel_type' in payload) {
+              const fuelType = await resolveFuelType(payload.fuel_type)
+              payload.fuel_type = fuelType?.name ?? payload.fuel_type
+              payload.fuel_type_id = fuelType?.id ?? null
+            }
+            if ('vehicle_type' in payload) {
+              const vehicleType = await resolveVehicleType(payload.vehicle_type)
+              payload.vehicle_type = vehicleType?.name ?? payload.vehicle_type
+              payload.type_id = vehicleType?.id ?? null
+            }
+            await vehiclesApi.update(row.existingId, payload)
+            updated.count++
           } catch (err) {
             failures.push({
               rowNumber: row.rowNumber,
@@ -501,6 +565,9 @@ export default function Import() {
       )
 
       setStep('result')
+      if (importType === 'vehicles' || importType === 'vehicle_updates') {
+        setRetryKey((k) => k + 1)
+      }
     } catch (err) {
       showToast(t('import.importFailed'), 'error')
       console.error('Import error:', err)
@@ -520,6 +587,14 @@ export default function Import() {
         'M500,,350,,,',
       ].join('\n')
       downloadFile(csvContent, 'import-charges-template.csv', 'text/csv')
+    } else if (importType === 'vehicle_updates') {
+      const headers = ['code', 'ww_plate', 'chassis_number']
+      const csvContent = [
+        headers.join(','),
+        'T535,WW-123456,VF1AB123456789012',
+        'C320,WW-654321,VF1CD987654321098',
+      ].join('\n')
+      downloadFile(csvContent, 'update-vehicles-template.csv', 'text/csv')
     } else {
       const headers = [
         'code',
@@ -575,17 +650,26 @@ export default function Import() {
         {t('import.uploadTypeTitle')}
       </h2>
 
-      {canAccessCharges && (
-        <div className="mb-6 flex gap-2 rounded-lg bg-muted/40 p-1">
-          <button
-            onClick={() => switchType('vehicles')}
-            className={`flex-1 rounded-md px-4 py-2.5 text-[15px] font-medium transition-all ${
-              importType === 'vehicles' ? 'bg-primary text-primary-foreground shadow-sm' : ''
-            }`}
-            style={importType !== 'vehicles' ? { color: mutedColor } : undefined}
-          >
-            {t('import.vehicles')}
-          </button>
+      <div className="mb-6 flex flex-wrap gap-2 rounded-lg bg-muted/40 p-1">
+        <button
+          onClick={() => switchType('vehicles')}
+          className={`flex-1 rounded-md px-4 py-2.5 text-[15px] font-medium transition-all ${
+            importType === 'vehicles' ? 'bg-primary text-primary-foreground shadow-sm' : ''
+          }`}
+          style={importType !== 'vehicles' ? { color: mutedColor } : undefined}
+        >
+          {t('import.vehicles')}
+        </button>
+        <button
+          onClick={() => switchType('vehicle_updates')}
+          className={`flex-1 rounded-md px-4 py-2.5 text-[15px] font-medium transition-all ${
+            importType === 'vehicle_updates' ? 'bg-primary text-primary-foreground shadow-sm' : ''
+          }`}
+          style={importType !== 'vehicle_updates' ? { color: mutedColor } : undefined}
+        >
+          {t('import.vehicleUpdates')}
+        </button>
+        {canAccessCharges && (
           <button
             onClick={() => switchType('charges')}
             className={`flex-1 rounded-md px-4 py-2.5 text-[15px] font-medium transition-all ${
@@ -595,7 +679,13 @@ export default function Import() {
           >
             {t('import.charges')}
           </button>
-        </div>
+        )}
+      </div>
+
+      {importType === 'vehicle_updates' && (
+        <p className="mb-4 rounded-lg border border-border bg-muted/30 px-4 py-3 text-[13px] text-muted-foreground">
+          {t('import.vehicleUpdatesHint')}
+        </p>
       )}
 
       <FileUpload
@@ -654,7 +744,11 @@ export default function Import() {
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={handleDownloadTemplate}>
             <Download {...SF} className="h-4 w-4 mr-1.5" />
-            {importType === 'charges' ? t('import.downloadChargeTemplate') : t('import.downloadTemplate')}
+            {importType === 'charges'
+              ? t('import.downloadChargeTemplate')
+              : importType === 'vehicle_updates'
+                ? t('import.downloadUpdateTemplate')
+                : t('import.downloadTemplate')}
           </Button>
         </div>
         <div className="flex items-center gap-3">
@@ -676,23 +770,41 @@ export default function Import() {
     <Card>
       <div className="mb-1">
         <h2 className="text-lg" style={{ color: headingColor }}>{t('import.mappingTitle')}</h2>
-        <p className="mt-1 text-sm" style={{ color: mutedColor }}>{t('import.mappingSubtitle')}</p>
+        <p className="mt-1 text-sm" style={{ color: mutedColor }}>
+          {importType === 'vehicle_updates' ? t('import.mappingUpdateSubtitle') : t('import.mappingSubtitle')}
+        </p>
       </div>
 
       {mappingProblems.length > 0 && (
         <div className="mt-4 rounded-lg border p-4" style={{ borderColor: 'hsl(var(--warning))', background: 'hsl(var(--warning) / 0.06)' }}>
           <div className="flex items-start gap-2">
             <AlertTriangle {...SF} className="h-4 w-4 flex-shrink-0 mt-0.5 text-warning" />
-            <div className="space-y-1 text-sm text-foreground">
+            <div className="space-y-2 text-sm text-foreground">
               {mappingProblems.map((p, i) => {
                 if (p.type === 'missingRequired') {
                   return (
-                    <p key={i}>
-                      {t('import.missingRequiredColumns', {
-                        fields: p.targets.map((k) => t(vehicleLabelByKey[k])).join(', '),
-                      })}
-                    </p>
+                    <div key={i} className="space-y-2">
+                      <p>
+                        {t('import.missingRequiredColumns', {
+                          fields: p.targets.map((k) => t(vehicleLabelByKey[k])).join(', '),
+                        })}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setImportType('vehicle_updates')}
+                      >
+                        {t('import.switchToUpdateMode')}
+                      </Button>
+                    </div>
                   )
+                }
+                if (p.type === 'missingIdentifier') {
+                  return <p key={i}>{t('import.missingIdentifier')}</p>
+                }
+                if (p.type === 'needOneUpdateColumn') {
+                  return <p key={i}>{t('import.needOneUpdateColumn')}</p>
                 }
                 if (p.type === 'duplicate') {
                   return (
@@ -729,9 +841,15 @@ export default function Import() {
                 const sample = rows[0] ? String(rows[0][m.header] ?? '-') : '-'
                 const isRequired = importType === 'vehicles'
                   ? VEHICLE_TARGETS.find((x) => x.key === m.target)?.required || false
-                  : m.target === 'code'
+                  : importType === 'vehicle_updates'
+                    ? m.target === 'code' || m.target === 'registration_plate'
+                    : m.target === 'code'
                 return (
-                  <tr key={m.header} style={{ borderBottom: '1px solid hsl(var(--border))' }}>
+                  <tr
+                    key={m.header}
+                    className="transition-colors hover:bg-slate-200/75 dark:hover:bg-slate-700/70"
+                    style={{ borderBottom: '1px solid hsl(var(--border))' }}
+                  >
                     <td className="px-5 py-3 text-[14px] font-medium text-foreground">{m.header}</td>
                     <td className="max-w-[220px] truncate px-5 py-3 text-[13px] text-muted-foreground" title={sample}>
                       {sample}
@@ -816,6 +934,25 @@ export default function Import() {
         { key: 'state', label: t('import.statusCol'), render: renderStatusBadge },
       ]
     }
+    if (importType === 'vehicle_updates') {
+      const mappedSet = new Set(
+        mapping.map((m) => m.target).filter((target) => target && target !== IGNORE_TARGET)
+      )
+      const dynamicFields = VEHICLE_TARGETS.filter(
+        (x) => x.key !== 'code' && x.key !== 'registration_plate' && mappedSet.has(x.key)
+      )
+      return [
+        { key: 'rowNumber', label: t('import.rowCol'), render: (r) => <span className="font-medium text-foreground">#{r.rowNumber}</span> },
+        { key: 'code', label: t('import.fields.code'), render: (r) => <span className="font-semibold text-foreground">{r.values.code || '-'}</span> },
+        { key: 'registration_plate', label: t('import.fields.registration_plate'), render: (r) => r.values.registration_plate || '-' },
+        ...dynamicFields.map((x) => ({
+          key: x.key,
+          label: t(x.labelKey),
+          render: (r) => (r.values[x.key] !== undefined && r.values[x.key] !== null && r.values[x.key] !== '' ? String(r.values[x.key]) : '-'),
+        })),
+        { key: 'state', label: t('import.statusCol'), render: renderStatusBadge },
+      ]
+    }
     return [
       { key: 'rowNumber', label: t('import.rowCol'), render: (r) => <span className="font-medium text-foreground">#{r.rowNumber}</span> },
       { key: 'code', label: t('import.fields.code'), render: (r) => <span className="font-semibold text-foreground">{r.code || '-'}</span> },
@@ -829,7 +966,7 @@ export default function Import() {
       })),
       { key: 'state', label: t('import.statusCol'), render: renderStatusBadge },
     ]
-  }, [importType, t, chargeTypes])
+  }, [importType, t, chargeTypes, mapping])
 
   const renderReview = () => {
     if (!validation) return null
@@ -841,7 +978,9 @@ export default function Import() {
       { key: 'valid', label: t('import.validRows'), value: summary.valid },
       { key: 'invalid', label: t('import.invalidRows'), value: summary.invalid },
       { key: 'dups', label: t('import.duplicates'), value: summary.duplicates },
-      { key: 'add', label: importType === 'vehicles' ? t('import.willImport') : t('import.chargeEntries'), value: summary.toAdd },
+      ...(importType !== 'vehicle_updates'
+        ? [{ key: 'add', label: importType === 'vehicles' ? t('import.willImport') : t('import.chargeEntries'), value: summary.toAdd }]
+        : []),
       { key: 'update', label: t('import.willUpdate'), value: summary.toUpdate },
       { key: 'skip', label: t('import.willSkip'), value: summary.toSkip },
     ]
@@ -862,7 +1001,7 @@ export default function Import() {
             <p className="mt-1 text-sm" style={{ color: mutedColor }}>{t('import.previewSubtitle')}</p>
           </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+          <div className={`mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 ${summaryChips.length === 6 ? 'lg:grid-cols-6' : 'lg:grid-cols-7'}`}>
             {summaryChips.map((chip) => (
               <div key={chip.key} className="rounded-lg border border-border bg-muted/30 p-3">
                 <div className="text-[20px] font-semibold" style={{ color: chipColors[chip.key]?.fg || 'hsl(var(--foreground))' }}>
@@ -955,6 +1094,14 @@ export default function Import() {
               <>
                 <p className="font-medium text-foreground">{t('import.confirmAdd', { count: summary.toAdd })}</p>
                 <p className="font-medium text-foreground">{t('import.confirmUpdate', { count: summary.toUpdate })}</p>
+                <p className="font-medium" style={{ color: 'hsl(var(--destructive))' }}>
+                  {t('import.confirmSkip', { count: summary.toSkip })}
+                </p>
+              </>
+            ) : importType === 'vehicle_updates' ? (
+              <>
+                <p className="font-medium text-foreground">{t('import.confirmUpdate', { count: summary.toUpdate })}</p>
+                <p className="text-sm text-muted-foreground">{t('import.confirmUpdateOnlyNotice')}</p>
                 <p className="font-medium" style={{ color: 'hsl(var(--destructive))' }}>
                   {t('import.confirmSkip', { count: summary.toSkip })}
                 </p>

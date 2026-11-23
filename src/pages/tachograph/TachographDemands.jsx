@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import {
   Plus,
   Printer,
   Trash01 as Trash,
   Edit01 as Edit,
+  Eye,
   FileCheck01,
   Clock,
   CheckCircle,
@@ -27,7 +28,6 @@ import KpiCard from '../../components/ui/KpiCard'
 import Table from '../../components/ui/Table'
 import Modal, { ConfirmModal } from '../../components/ui/Modal'
 import { PageSpinner } from '../../components/ui/Spinner'
-import TachographTabs from './TachographTabs'
 
 const SF = { strokeWidth: 1.75, fill: 'none' }
 
@@ -91,6 +91,7 @@ export default function TachographDemands() {
   const { showToast } = useToast()
   const { can, user } = useAuth()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   // A requester holds `addTachographDemands`: send, correct and withdraw their
   // own demands. Operations users keep the same abilities through their
@@ -124,6 +125,7 @@ export default function TachographDemands() {
   const [viewing, setViewing] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [busy, setBusy] = useState(false)
+  const searchInputRef = useRef(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -147,6 +149,20 @@ export default function TachographDemands() {
   useEffect(() => {
     load()
   }, [load, retryKey])
+
+  // Deep link from the notification bell: /tachograph/demandes?demand=<id>
+  useEffect(() => {
+    const demandParam = searchParams.get('demand')
+    if (!demandParam || loading) return
+
+    const match = rows.find((r) => String(r.id) === String(demandParam))
+    if (match) setViewing(match)
+
+    const next = new URLSearchParams(searchParams)
+    next.delete('missing')
+    next.delete('demand')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams, loading, rows])
 
   const kindLabel = useCallback(
     (kind) => t(KIND_KEYS[kind] || KIND_KEYS.reparation),
@@ -174,8 +190,8 @@ export default function TachographDemands() {
     const counts = { total: 0, open: 0, done: 0, closed: 0 }
     for (const row of rows) {
       counts.total += 1
-      const status = demandStatus(row)
-      if (counts[status] != null) counts[status] += 1
+      const s = demandStatus(row)
+      if (counts[s] != null) counts[s] += 1
     }
     return counts
   }, [rows])
@@ -498,6 +514,106 @@ export default function TachographDemands() {
     },
   ]
 
+  const getDemandRowActions = (row) => {
+    const currentStatus = demandStatus(row)
+    const actions = [
+      {
+        type: 'label',
+        label: row.reference,
+      },
+      {
+        id: 'view',
+        label: t('tachograph.operationDetails'),
+        icon: Eye,
+        shortcut: 'Enter',
+        onSelect: (r) => setViewing(r),
+      },
+      {
+        id: 'print',
+        label: t('tachograph.demandPrint'),
+        icon: Printer,
+        shortcut: 'P',
+        onSelect: (r) => handlePrint(r),
+      },
+    ]
+
+    if (canEdit || (canCreateOperation && !row.operation_id) || (currentStatus === 'open' && canMarkDone) || (currentStatus === 'done' && canEdit)) {
+      actions.push({ type: 'separator' })
+    }
+
+    if (canEdit) {
+      actions.push({
+        id: 'edit',
+        label: t('common.edit'),
+        icon: Edit,
+        shortcut: 'E',
+        onSelect: (r) => openEdit(r),
+      })
+    }
+
+    if (canCreateOperation && !row.operation_id) {
+      actions.push({
+        id: 'create-operation',
+        label: t('tachograph.demandCreateOperation'),
+        icon: Truck01,
+        shortcut: 'O',
+        onSelect: (r) => navigate(`/tachograph?new=1&demand=${r.id}`),
+      })
+    }
+
+    if (currentStatus === 'open' && canMarkDone) {
+      actions.push({
+        id: 'mark-done',
+        label: t('tachograph.demandMarkDone'),
+        icon: CheckCircle,
+        onSelect: (r) => changeStatus(r, 'done'),
+      })
+    }
+
+    if (currentStatus === 'done' && canEdit) {
+      actions.push({
+        id: 'mark-closed',
+        label: t('tachograph.demandMarkClosed'),
+        icon: CheckCircle,
+        onSelect: (r) => changeStatus(r, 'closed'),
+      })
+    }
+
+    if (canDelete) {
+      actions.push({ type: 'separator' })
+      actions.push({
+        id: 'delete',
+        label: t('common.delete'),
+        icon: Trash,
+        variant: 'destructive',
+        shortcut: 'Del',
+        keyCode: 'delete',
+        onSelect: (r) => setDeleting(r),
+      })
+    }
+
+    return actions
+  }
+
+  const demandShortcuts = [
+    {
+      key: '/',
+      keyLabel: '/',
+      label: t('ui.shortcutFocusSearch'),
+      onTrigger: () => searchInputRef.current?.focus(),
+    },
+    ...(canCreate
+      ? [
+          {
+            key: 'n',
+            keyLabel: 'N',
+            label: t('tachograph.newDemand'),
+            onTrigger: () => openCreate(),
+          },
+        ]
+      : []),
+  ]
+
   if (loading) return <PageSpinner message={t('common.loading')} />
 
   if (error) {
@@ -518,8 +634,6 @@ export default function TachographDemands() {
 
   return (
     <div className="space-y-6">
-      <TachographTabs />
-
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
@@ -609,6 +723,7 @@ export default function TachographDemands() {
         </div>
 
         <Input
+          ref={searchInputRef}
           placeholder={t('tachograph.demandSearchPlaceholder')}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -620,6 +735,9 @@ export default function TachographDemands() {
         data={filtered}
         emptyMessage={t('tachograph.demandEmpty')}
         onRowClick={setViewing}
+        getRowActions={getDemandRowActions}
+        getRowCopyText={(row) => row.reference}
+        shortcuts={demandShortcuts}
       />
 
       {/* Create / edit: the request itself — a vehicle, and what it needs. */}
@@ -910,6 +1028,7 @@ export default function TachographDemands() {
                     {viewedLines.map((line, index) => (
                       <tr
                         key={line.id ?? index}
+                        className="transition-colors hover:bg-slate-200/75 dark:hover:bg-slate-700/70"
                         style={{ borderBottom: '1px solid hsl(var(--border))' }}
                       >
                         <td className="px-3 py-2 text-[14px] text-foreground">

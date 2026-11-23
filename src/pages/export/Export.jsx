@@ -18,6 +18,7 @@ import {
   ChevronUp,
   CheckSquare,
   Square,
+  Printer,
   XClose as X,
 } from '@untitledui/icons'
 import Papa from 'papaparse'
@@ -25,7 +26,9 @@ import * as XLSX from 'xlsx'
 import { vehiclesApi, chargesApi } from '../../services/api'
 import { formatCurrency, formatDate } from '../../utils/formatters'
 import { vehicleAnnualTotal, vehicleMonthlyTotal } from '../../utils/calculations'
-import { generateExportFilename, downloadFile, generateCSV, generateExcel, generatePDF } from '../../utils/parsers'
+import { generateExportFilename, downloadFile, generateCSV, generateExcel } from '../../utils/parsers'
+import { generateCustomReportPdf, sortReportRows, computeReportSummary } from '../../utils/customReportPdf'
+import PrintableReportPreview from '../../components/export/PrintableReportPreview'
 import { useToast } from '../../context/ToastContext'
 import { useAuth } from '../../context/AuthContext'
 import { useYear } from '../../context/YearContext'
@@ -76,6 +79,15 @@ const EXPORT_TYPES = [
     descKey: 'export.typeFinancialDesc',
     defaultColumns: ['code', 'registration_plate', 'vehicle_type', 'brand', 'puissance_fiscale', 'ptac', 'category_name', 'purchase_date'],
     includeCharges: true,
+  },
+  {
+    id: 'printable-report',
+    icon: Printer,
+    titleKey: 'export.typePrintable',
+    descKey: 'export.typePrintableDesc',
+    defaultColumns: ['code', 'registration_plate', 'ww_plate', 'chassis_number', 'vehicle_type', 'brand', 'category_name', 'status'],
+    includeCharges: false,
+    defaultFormat: 'pdf',
   },
 ]
 
@@ -178,6 +190,18 @@ export default function Export() {
   )
   const [exportFormat, setExportFormat] = useState('xlsx')
 
+  const [reportTitle, setReportTitle] = useState('')
+  const [reportSubtitle, setReportSubtitle] = useState('')
+  const [reportNotes, setReportNotes] = useState('')
+  const [reportOrientation, setReportOrientation] = useState('auto')
+  const [reportGroupBy, setReportGroupBy] = useState('none')
+  const [reportSortBy, setReportSortBy] = useState('code')
+  const [reportSortDir, setReportSortDir] = useState('asc')
+  const [reportShowSummary, setReportShowSummary] = useState(true)
+  const [reportShowFilters, setReportShowFilters] = useState(true)
+  const [reportShowTotals, setReportShowTotals] = useState(true)
+  const [reportShowSignatures, setReportShowSignatures] = useState(false)
+
   const [searchQuery, setSearchQuery] = useState('')
   const [filterYear, setFilterYear] = useState('')
   const [filterCategories, setFilterCategories] = useState([])
@@ -192,6 +216,8 @@ export default function Export() {
   const [selected, setSelected] = useState(new Set())
   const [showList, setShowList] = useState(false)
   const [previewPage, setPreviewPage] = useState(1)
+  const [draggedExportCol, setDraggedExportCol] = useState(null)
+  const [dragOverExportCol, setDragOverExportCol] = useState(null)
 
   const [generating, setGenerating] = useState(false)
 
@@ -367,6 +393,9 @@ export default function Export() {
     setExportType(id)
     setSelectedColumns(type.defaultColumns)
     setIncludeCharges(canViewCharges && type.includeCharges)
+    if (type.defaultFormat) {
+      setExportFormat(type.defaultFormat)
+    }
     setStep('type')
   }
 
@@ -417,8 +446,34 @@ export default function Export() {
     )
   }
 
+  const moveSelectedColumn = (key, delta) => {
+    setSelectedColumns((prev) => {
+      const idx = prev.indexOf(key)
+      const targetIdx = idx + delta
+      if (idx === -1 || targetIdx < 0 || targetIdx >= prev.length) return prev
+      const next = [...prev]
+      const [moved] = next.splice(idx, 1)
+      next.splice(targetIdx, 0, moved)
+      return next
+    })
+  }
+
+  const reorderSelectedColumn = (fromKey, toKey) => {
+    if (!fromKey || !toKey || fromKey === toKey) return
+    setSelectedColumns((prev) => {
+      const fromIdx = prev.indexOf(fromKey)
+      const toIdx = prev.indexOf(toKey)
+      if (fromIdx === -1 || toIdx === -1) return prev
+      const next = [...prev]
+      const [moved] = next.splice(fromIdx, 1)
+      next.splice(toIdx, 0, moved)
+      return next
+    })
+  }
+
   const exportColumnsSpec = useMemo(() => {
-    const vehicleCols = vehicleColumns.filter((c) => selectedColumns.includes(c.key))
+    const vehicleColMap = new Map(vehicleColumns.map((c) => [c.key, c]))
+    const vehicleCols = selectedColumns.map((k) => vehicleColMap.get(k)).filter(Boolean)
     const showCharges = canViewCharges && includeCharges
     const chargeCols = showCharges
       ? costData.typeNames.map((name) => ({ key: `charge_${name}`, label: name }))
@@ -448,7 +503,92 @@ export default function Export() {
     return row
   }
 
-  const exportRows = useMemo(() => selectedVehicles.map((v) => ({ id: v.id, values: buildRow(v) })), [selectedVehicles, exportColumnsSpec, costData]) // eslint-disable-line react-hooks/exhaustive-deps
+  const exportRows = useMemo(
+    () => selectedVehicles.map((v) => ({ id: v.id, vehicle: v, values: buildRow(v) })),
+    [selectedVehicles, exportColumnsSpec, costData] // eslint-disable-line react-hooks/exhaustive-deps
+  )
+
+  const activeSortBy = useMemo(
+    () => (exportColumnsSpec.some((c) => c.key === reportSortBy) ? reportSortBy : exportColumnsSpec[0]?.key || ''),
+    [exportColumnsSpec, reportSortBy]
+  )
+
+  const sortedExportRows = useMemo(
+    () => sortReportRows(exportRows, activeSortBy, reportSortDir),
+    [exportRows, activeSortBy, reportSortDir]
+  )
+
+  const reportSummary = useMemo(
+    () =>
+      computeReportSummary({
+        rows: sortedExportRows,
+        rawVehicles: selectedVehicles,
+        includeCharges: canViewCharges && includeCharges,
+        annualMap: costData.annual,
+        monthlyMap: costData.monthly,
+      }),
+    [sortedExportRows, selectedVehicles, canViewCharges, includeCharges, costData]
+  )
+
+  const filterBadges = useMemo(() => {
+    const badges = []
+    if (filterYear) badges.push(`${t('export.year')}: ${filterYear}`)
+    if (filterCategories.length > 0) badges.push(`${t('export.category')}: ${filterCategories.join(', ')}`)
+    if (filterStatus) badges.push(`${t('export.status')}: ${t(`export.${filterStatus}`)}`)
+    if (searchQuery.trim()) badges.push(`${t('common.search')}: "${searchQuery.trim()}"`)
+    if (effectiveCodes.length > 0) badges.push(`${t('export.codesFilterTitle')}: ${effectiveCodes.length}`)
+    return badges
+  }, [filterYear, filterCategories, filterStatus, searchQuery, effectiveCodes.length, t])
+
+  const reportOptions = useMemo(
+    () => ({
+      title: reportTitle,
+      subtitle: reportSubtitle,
+      notes: reportNotes,
+      orientation: reportOrientation,
+      groupBy: reportGroupBy,
+      sortBy: activeSortBy,
+      sortDir: reportSortDir,
+      showSummary: reportShowSummary,
+      showFilters: reportShowFilters,
+      showTotals: reportShowTotals,
+      showSignatures: reportShowSignatures,
+    }),
+    [
+      reportTitle,
+      reportSubtitle,
+      reportNotes,
+      reportOrientation,
+      reportGroupBy,
+      activeSortBy,
+      reportSortDir,
+      reportShowSummary,
+      reportShowFilters,
+      reportShowTotals,
+      reportShowSignatures,
+    ]
+  )
+
+  const reportLabels = useMemo(
+    () => ({
+      defaultTitle: t('export.reportDefaultTitle'),
+      generated: t('export.reportGenerated'),
+      yearText: selectedYear ? `${t('export.year')}: ${selectedYear}` : '',
+      vehiclesUnit: t('export.vehicles'),
+      filtersApplied: t('export.reportFiltersApplied'),
+      kpiVehicles: t('export.reportKpiVehicles'),
+      kpiActiveSold: t('export.reportKpiActiveSold'),
+      kpiAnnualTotal: t('export.reportKpiAnnualTotal'),
+      kpiMonthlyTotal: t('export.reportKpiMonthlyTotal'),
+      totalLabel: t('common.total'),
+      notesLabel: t('common.notes'),
+      signPreparedBy: t('export.reportSignPreparedBy'),
+      signApprovedBy: t('export.reportSignApprovedBy'),
+      pageLabel: t('export.reportPage'),
+      ungrouped: t('export.reportUngrouped'),
+    }),
+    [t, selectedYear]
+  )
 
   const previewColumns = useMemo(
     () =>
@@ -473,21 +613,29 @@ export default function Export() {
     [exportColumnsSpec]
   )
 
-  const pageTotal = useMemo(() => Math.max(1, Math.ceil(exportRows.length / PREVIEW_PAGE_SIZE)), [exportRows.length])
+  const pageTotal = useMemo(() => Math.max(1, Math.ceil(sortedExportRows.length / PREVIEW_PAGE_SIZE)), [sortedExportRows.length])
   const previewRows = useMemo(() => {
     const start = (previewPage - 1) * PREVIEW_PAGE_SIZE
-    return exportRows.slice(start, start + PREVIEW_PAGE_SIZE)
-  }, [exportRows, previewPage])
+    return sortedExportRows.slice(start, start + PREVIEW_PAGE_SIZE)
+  }, [sortedExportRows, previewPage])
+
+  const handlePrint = () => {
+    if (sortedExportRows.length === 0 || exportColumnsSpec.length === 0) {
+      showToast(t('export.noVehiclesSelected'), 'warning')
+      return
+    }
+    window.print()
+  }
 
   const handleGenerate = async () => {
-    if (exportRows.length === 0 || exportColumnsSpec.length === 0) {
+    if (sortedExportRows.length === 0 || exportColumnsSpec.length === 0) {
       showToast(t('export.noVehiclesSelected'), 'warning')
       return
     }
     try {
       setGenerating(true)
       const columns = exportColumnsSpec
-      const data = exportRows.map((r) => r.values)
+      const data = sortedExportRows.map((r) => r.values)
       const ext = exportFormat === 'xlsx' ? 'xlsx' : exportFormat
       const filename = generateExportFilename(`SMG-Fleet-${exportType}`, ext)
 
@@ -496,10 +644,19 @@ export default function Export() {
       } else if (exportFormat === 'xlsx') {
         downloadFile(generateExcel(data, columns), filename, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       } else {
-        downloadFile(generatePDF(data, columns, t('export.title')), filename, 'application/pdf')
+        const pdfBytes = generateCustomReportPdf({
+          rows: sortedExportRows,
+          columns,
+          summary: reportSummary,
+          includeCharges: canViewCharges && includeCharges,
+          options: reportOptions,
+          filterBadges,
+          labels: reportLabels,
+        })
+        downloadFile(pdfBytes, filename, 'application/pdf')
       }
 
-      showToast(`${exportRows.length} ${t('export.vehiclesExported')}`, 'success')
+      showToast(`${sortedExportRows.length} ${t('export.vehiclesExported')}`, 'success')
     } catch (error) {
       showToast(t('export.exportFailed'), 'error')
     } finally {
@@ -525,7 +682,7 @@ export default function Export() {
         <p className="mt-1 text-sm text-muted-foreground">{t('export.typeSubtitle')}</p>
       </div>
 
-      <div className={`mt-5 grid grid-cols-1 auto-rows-fr gap-3 sm:grid-cols-2 ${availableExportTypes.length > 2 ? 'lg:grid-cols-4' : ''}`}>
+      <div className={`mt-5 grid grid-cols-1 auto-rows-fr gap-3 sm:grid-cols-2 ${availableExportTypes.length > 2 ? 'lg:grid-cols-3' : ''}`}>
         {availableExportTypes.map((type) => {
           const Icon = type.icon
           const isActive = exportType === type.id
@@ -747,6 +904,78 @@ export default function Export() {
         })}
       </div>
 
+      {selectedColumns.length > 1 && (
+        <div className="mt-4 rounded-lg border border-border bg-muted/20 p-3.5">
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+            <span className="text-[13px] font-semibold text-foreground">{t('export.columnOrderTitle')}</span>
+            <span className="text-[12px] text-muted-foreground">{t('export.columnOrderHint')}</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {selectedColumns.map((key, idx) => {
+              const col = vehicleColumns.find((c) => c.key === key)
+              if (!col) return null
+              const isDragOver = dragOverExportCol === key && draggedExportCol !== key
+              return (
+                <div
+                  key={key}
+                  draggable
+                  onDragStart={(e) => {
+                    setDraggedExportCol(key)
+                    e.dataTransfer.effectAllowed = 'move'
+                    e.dataTransfer.setData('text/plain', key)
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'move'
+                    if (dragOverExportCol !== key) setDragOverExportCol(key)
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverExportCol === key) setDragOverExportCol(null)
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    const sourceKey = draggedExportCol || e.dataTransfer.getData('text/plain')
+                    reorderSelectedColumn(sourceKey, key)
+                    setDraggedExportCol(null)
+                    setDragOverExportCol(null)
+                  }}
+                  onDragEnd={() => {
+                    setDraggedExportCol(null)
+                    setDragOverExportCol(null)
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-md border bg-card px-2.5 py-1.5 text-[13px] font-medium text-foreground shadow-sm transition-colors cursor-grab active:cursor-grabbing ${
+                    isDragOver ? 'border-primary bg-primary/10' : 'border-border'
+                  } ${draggedExportCol === key ? 'opacity-50' : ''}`}
+                >
+                  <span className="text-[11px] font-semibold text-muted-foreground tabular-nums">{idx + 1}.</span>
+                  <span>{col.label}</span>
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => moveSelectedColumn(key, -1)}
+                    title={t('export.moveLeft')}
+                    aria-label={t('export.moveLeft')}
+                    className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-25 disabled:pointer-events-none"
+                  >
+                    <ArrowLeft {...SF} className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === selectedColumns.length - 1}
+                    onClick={() => moveSelectedColumn(key, 1)}
+                    title={t('export.moveRight')}
+                    aria-label={t('export.moveRight')}
+                    className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-25 disabled:pointer-events-none"
+                  >
+                    <ArrowRight {...SF} className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       {canViewCharges && (
         <>
           <div className="mt-5 flex items-center justify-between rounded-lg border border-border p-4">
@@ -795,7 +1024,7 @@ export default function Export() {
           {[
             { key: 'xlsx', label: 'Excel', desc: '.xlsx' },
             { key: 'csv', label: 'CSV', desc: '.csv' },
-            { key: 'pdf', label: 'PDF', desc: '.pdf' },
+            { key: 'pdf', label: t('export.formatPrintablePdf'), desc: t('export.formatPrintablePdfDesc') },
           ].map((fmt) => {
             const isSel = exportFormat === fmt.key
             return (
@@ -814,6 +1043,106 @@ export default function Export() {
         </div>
       </div>
 
+      {exportFormat === 'pdf' && (
+        <div className="mt-5 space-y-4 rounded-lg border border-border bg-muted/20 p-4">
+          <div>
+            <h3 className="text-[14px] font-semibold text-foreground">{t('export.reportLayoutTitle')}</h3>
+            <p className="mt-0.5 text-[13px] text-muted-foreground">{t('export.reportLayoutSubtitle')}</p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input
+              label={t('export.reportTitleLabel')}
+              placeholder={t('export.reportTitlePlaceholder')}
+              value={reportTitle}
+              onChange={(e) => setReportTitle(e.target.value)}
+            />
+            <Input
+              label={t('export.reportSubtitleLabel')}
+              placeholder={t('export.reportSubtitlePlaceholder')}
+              value={reportSubtitle}
+              onChange={(e) => setReportSubtitle(e.target.value)}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Select
+              label={t('export.reportOrientation')}
+              value={reportOrientation}
+              onChange={(e) => setReportOrientation(e.target.value)}
+              options={[
+                { value: 'auto', label: t('export.orientationAuto') },
+                { value: 'portrait', label: t('export.orientationPortrait') },
+                { value: 'landscape', label: t('export.orientationLandscape') },
+              ]}
+            />
+            <Select
+              label={t('export.reportGroupBy')}
+              value={reportGroupBy}
+              onChange={(e) => setReportGroupBy(e.target.value)}
+              options={[
+                { value: 'none', label: t('export.groupNone') },
+                { value: 'category_name', label: t('columns.category') },
+                { value: 'brand', label: t('columns.brand') },
+                { value: 'vehicle_type', label: t('columns.vehicleType') },
+                { value: 'status', label: t('columns.status') },
+              ]}
+            />
+            <Select
+              label={t('export.reportSortBy')}
+              value={activeSortBy}
+              onChange={(e) => setReportSortBy(e.target.value)}
+              options={exportColumnsSpec.map((col) => ({ value: col.key, label: col.label }))}
+            />
+            <Select
+              label={t('export.reportSortDir')}
+              value={reportSortDir}
+              onChange={(e) => setReportSortDir(e.target.value)}
+              options={[
+                { value: 'asc', label: t('export.sortAsc') },
+                { value: 'desc', label: t('export.sortDesc') },
+              ]}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { key: 'summary', checked: reportShowSummary, toggle: () => setReportShowSummary((v) => !v), label: t('export.reportOptSummary') },
+              { key: 'filters', checked: reportShowFilters, toggle: () => setReportShowFilters((v) => !v), label: t('export.reportOptFilters') },
+              { key: 'totals', checked: reportShowTotals, toggle: () => setReportShowTotals((v) => !v), label: t('export.reportOptTotals') },
+              { key: 'signatures', checked: reportShowSignatures, toggle: () => setReportShowSignatures((v) => !v), label: t('export.reportOptSignatures') },
+            ].map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={opt.toggle}
+                className={`flex items-center gap-2 rounded-lg border p-2.5 text-left transition-colors ${
+                  opt.checked ? 'border-primary bg-primary/5' : 'border-border bg-card hover:bg-muted'
+                }`}
+              >
+                <span className={opt.checked ? 'text-primary' : 'text-muted-foreground'}>
+                  {opt.checked ? <CheckSquare {...SF} className="h-4 w-4" /> : <Square {...SF} className="h-4 w-4" />}
+                </span>
+                <span className="text-[13px] font-medium text-foreground">{opt.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-[13px] font-medium text-foreground">
+              {t('export.reportNotesLabel')}
+            </label>
+            <textarea
+              rows={2}
+              value={reportNotes}
+              onChange={(e) => setReportNotes(e.target.value)}
+              placeholder={t('export.reportNotesPlaceholder')}
+              className="w-full resize-y rounded-lg border border-border bg-background px-3.5 py-2 text-[14px] text-foreground shadow-sm transition-all focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/40"
+            />
+          </div>
+        </div>
+      )}
+
       <div className="mt-5 flex items-center justify-between">
         <Button variant="secondary" onClick={() => setStep('filters')}>
           <ArrowLeft {...SF} className="h-4 w-4 mr-1.5" />
@@ -829,66 +1158,98 @@ export default function Export() {
 
   const renderGenerate = () => {
     const typeLabel = t(EXPORT_TYPES.find((et) => et.id === exportType)?.titleKey || 'export.title')
-    const acronym = (exportFormat === 'xlsx' ? 'Excel' : exportFormat.toUpperCase())
+    const acronym = exportFormat === 'xlsx' ? 'Excel' : exportFormat.toUpperCase()
     const summaryChips = [
       { key: 'type', label: t('export.summaryType'), value: typeLabel },
-      { key: 'rows', label: t('export.summaryRows'), value: exportRows.length.toLocaleString('fr-MA') },
+      { key: 'rows', label: t('export.summaryRows'), value: sortedExportRows.length.toLocaleString('fr-MA') },
       { key: 'cols', label: t('export.summaryColumns'), value: exportColumnsSpec.length.toLocaleString('fr-MA') },
       { key: 'fmt', label: t('export.summaryFormat'), value: acronym },
       { key: 'veh', label: t('export.summaryFleet'), value: vehicles.length.toLocaleString('fr-MA') },
     ]
+    const isPrintablePdf = exportFormat === 'pdf'
 
     return (
-      <Card>
-        <div className="mb-1">
-          <h2 className="text-lg text-foreground">{t('export.previewTitle')}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{t('export.previewSubtitle')}</p>
-        </div>
-
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          {summaryChips.map((chip) => (
-            <div key={chip.key} className="rounded-lg border border-border bg-muted/30 p-3">
-              <div className="text-[20px] font-semibold text-foreground">{chip.value}</div>
-              <div className="mt-0.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{chip.label}</div>
+      <div className="space-y-4">
+        <Card className="no-print">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg text-foreground">
+                {isPrintablePdf ? t('export.reportPreviewTitle') : t('export.previewTitle')}
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {isPrintablePdf ? t('export.reportPreviewSubtitle') : t('export.previewSubtitle')}
+              </p>
             </div>
-          ))}
-        </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="secondary" onClick={() => setStep('columns')}>
+                <ArrowLeft {...SF} className="h-4 w-4 mr-1.5" />
+                {t('export.back')}
+              </Button>
+              {isPrintablePdf && (
+                <Button variant="secondary" onClick={handlePrint} disabled={sortedExportRows.length === 0}>
+                  <Printer {...SF} className="h-4 w-4 mr-1.5" />
+                  {t('export.printReportBtn')}
+                </Button>
+              )}
+              <Button onClick={handleGenerate} loading={generating} disabled={sortedExportRows.length === 0}>
+                <Download {...SF} className="h-4 w-4 mr-1.5" />
+                {generating
+                  ? t('export.generating')
+                  : isPrintablePdf
+                    ? t('export.downloadPdfBtn')
+                    : t('export.generateBtn', { count: sortedExportRows.length })}
+              </Button>
+            </div>
+          </div>
 
-        <div className="mt-5 overflow-hidden rounded-lg border border-border">
-          <Table
-            columns={previewColumns}
-            data={previewRows}
-            getRowKey={(r) => r.id}
-            pagination
-            currentPage={previewPage}
-            totalPages={pageTotal}
-            onPageChange={setPreviewPage}
-            emptyMessage={t('ui.noData')}
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {summaryChips.map((chip) => (
+              <div key={chip.key} className="rounded-lg border border-border bg-muted/30 p-3">
+                <div className="text-[20px] font-semibold text-foreground">{chip.value}</div>
+                <div className="mt-0.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{chip.label}</div>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        {isPrintablePdf ? (
+          <PrintableReportPreview
+            rows={sortedExportRows}
+            columns={exportColumnsSpec}
+            summary={reportSummary}
+            includeCharges={canViewCharges && includeCharges}
+            options={reportOptions}
+            filterBadges={filterBadges}
+            labels={reportLabels}
           />
-        </div>
-
-        <div className="mt-5 flex items-center justify-between">
-          <Button variant="secondary" onClick={() => setStep('columns')}>
-            <ArrowLeft {...SF} className="h-4 w-4 mr-1.5" />
-            {t('export.back')}
-          </Button>
-          <Button onClick={handleGenerate} loading={generating} disabled={exportRows.length === 0}>
-            <Download {...SF} className="h-4 w-4 mr-1.5" />
-            {generating ? t('export.generating') : t('export.generateBtn', { count: exportRows.length })}
-          </Button>
-        </div>
-      </Card>
+        ) : (
+          <Card>
+            <div className="overflow-hidden rounded-lg border border-border">
+              <Table
+                columns={previewColumns}
+                data={previewRows}
+                getRowKey={(r) => r.id}
+                pagination
+                currentPage={previewPage}
+                totalPages={pageTotal}
+                onPageChange={setPreviewPage}
+                emptyMessage={t('ui.noData')}
+              />
+            </div>
+          </Card>
+        )}
+      </div>
     )
   }
 
   const page = (
-    <div className="mx-auto max-w-5xl space-y-6 pb-16">
-      <div>
+    <div className="mx-auto max-w-5xl space-y-6 pb-16 print:max-w-none print:space-y-0 print:pb-0">
+      <div className="no-print">
         <h1 className="text-2xl font-bold text-foreground">{t('export.title')}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{t('export.subtitle')}</p>
       </div>
 
-      <div className="flex items-center gap-1 overflow-x-auto">
+      <div className="no-print flex items-center gap-1 overflow-x-auto">
         {stepperSteps.map((s, i) => {
           const Icon = s.icon
           const isActive = i === stepIndex

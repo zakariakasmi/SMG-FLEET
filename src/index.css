@@ -12,6 +12,8 @@ html.dark { color-scheme: dark; }
   --success-foreground: 0 0% 100%;
   --warning: 32 92% 44%;
   --warning-foreground: 0 0% 100%;
+  --brand: 207 100% 41%;
+  --brand-foreground: 0 0% 100%;
 }
 
 .dark {
@@ -19,6 +21,8 @@ html.dark { color-scheme: dark; }
   --success-foreground: 222 47% 11%;
   --warning: 38 92% 50%;
   --warning-foreground: 222 47% 11%;
+  --brand: 207 100% 41%;
+  --brand-foreground: 0 0% 100%;
 }
 
 @layer base {
@@ -108,4 +112,55 @@ textarea:focus {
 }
 [data-slot='input']:focus {
   border-color: hsl(var(--ring)) !important;
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .app-shell,
+  .app-main-col,
+  main {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  aside,
+  header,
+  .no-print {
+    display: none !important;
+  }
+
+  .app-content-pad {
+    padding: 0 !important;
+  }
+
+  #printable-report-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
+
+  #printable-report-sheet table {
+    page-break-inside: auto;
+  }
+
+  #printable-report-sheet tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+
+  #printable-report-sheet thead {
+    display: table-header-group;
+  }
 }

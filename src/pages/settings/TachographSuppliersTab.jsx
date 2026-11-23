@@ -382,6 +382,57 @@ export default function TachographSuppliersTab() {
     },
   ]
 
+  const getSupplierRowActions = (row) => {
+    const actions = [
+      {
+        type: 'label',
+        label: row.name,
+      },
+    ]
+    if (canManagePrices) {
+      actions.push({
+        id: 'prices',
+        label: t('tachograph.managePrices'),
+        icon: Coins01,
+        shortcut: 'P',
+        onSelect: (r) => openPrices(r),
+      })
+    }
+    if (canEdit) {
+      actions.push({
+        id: 'edit',
+        label: t('common.edit'),
+        icon: Edit,
+        shortcut: 'E',
+        onSelect: (r) => openEdit(r),
+      })
+    }
+    if (canDelete) {
+      actions.push({ type: 'separator' })
+      actions.push({
+        id: 'delete',
+        label: t('common.delete'),
+        icon: Trash,
+        variant: 'destructive',
+        shortcut: 'Del',
+        keyCode: 'delete',
+        onSelect: (r) => setDeleting(r),
+      })
+    }
+    return actions
+  }
+
+  const supplierShortcuts = canCreate
+    ? [
+        {
+          key: 'n',
+          keyLabel: 'N',
+          label: t('tachograph.newSupplier'),
+          onTrigger: () => openCreate(),
+        },
+      ]
+    : []
+
   if (loading) return <PageSpinner message={t('common.loading')} />
 
   return (
@@ -421,7 +472,15 @@ export default function TachographSuppliersTab() {
           />
         </Card>
       ) : (
-        <Table columns={columns} data={suppliers} emptyMessage={t('ui.noData')} />
+        <Table
+          columns={columns}
+          data={suppliers}
+          emptyMessage={t('ui.noData')}
+          onRowClick={canManagePrices ? openPrices : canEdit ? openEdit : undefined}
+          getRowActions={getSupplierRowActions}
+          getRowCopyText={(row) => row.name}
+          shortcuts={supplierShortcuts}
+        />
       )}
 
       <Modal

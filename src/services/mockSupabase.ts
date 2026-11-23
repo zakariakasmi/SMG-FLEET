@@ -583,7 +583,7 @@ export function createMockSupabaseClient() {
     let upsertOpts: { onConflict?: string } = {}
     let returnAfterWrite = false
     const filters: Array<(row: Row) => boolean> = []
-    const orders: Array<{ column: string; ascending: boolean }> = []
+    const orders: Array<{ column: string; ascending: boolean; nullsFirst?: boolean }> = []
     let rangeBounds: [number, number] | null = null
     let limitVal: number | null = null
     let expectSingle: 'single' | 'maybeSingle' | null = null
@@ -677,7 +677,14 @@ export function createMockSupabaseClient() {
         if (orders.length) {
           rows = [...rows].sort((a, b) => {
             for (const o of orders) {
-              const cmp = compareVals(a[o.column], b[o.column])
+              const av = a[o.column]
+              const bv = b[o.column]
+              if (av == null || bv == null) {
+                if (av == null && bv == null) continue
+                const nullOrder = o.nullsFirst === true ? -1 : o.nullsFirst === false ? 1 : o.ascending ? 1 : -1
+                return av == null ? nullOrder : -nullOrder
+              }
+              const cmp = compareVals(av, bv)
               if (cmp !== 0) return o.ascending ? cmp : -cmp
             }
             return 0
@@ -779,8 +786,8 @@ export function createMockSupabaseClient() {
         filters.push((r) => evalOrClause(r, expr))
         return builder
       },
-      order(column: string, opts?: { ascending?: boolean }) {
-        orders.push({ column, ascending: opts?.ascending !== false })
+      order(column: string, opts?: { ascending?: boolean; nullsFirst?: boolean }) {
+        orders.push({ column, ascending: opts?.ascending !== false, nullsFirst: opts?.nullsFirst })
         return builder
       },
       range(from: number, to: number) {

@@ -71,10 +71,13 @@ export default function VehicleForm() {
   const { setDirty, markSaved, showGuard } = useUnsaved()
   const canEditChargesStep = can('charges') && (can('addCharges') || can('editCharges'))
 
+  const cloneId = searchParams.get('clone')
   const [loading, setLoading] = useState(false)
   const [categories, setCategories] = useState([])
-  const [initialLoading, setInitialLoading] = useState(!!code)
+  const [initialLoading, setInitialLoading] = useState(!!code || !!cloneId)
   const [vehicleId, setVehicleId] = useState(null)
+  const [clonedFromCode, setClonedFromCode] = useState('')
+  const [clonedChargeValues, setClonedChargeValues] = useState(null)
 
   const [existingTypes, setExistingTypes] = useState([])
   const [existingBrands, setExistingBrands] = useState([])
@@ -122,15 +125,12 @@ export default function VehicleForm() {
       await loadOptions()
       if (code) {
         await loadVehicle()
-      } else {
-        const cloneId = searchParams.get('clone')
-        if (cloneId) {
-          await loadVehicleForClone(cloneId)
-        }
+      } else if (cloneId) {
+        await loadVehicleForClone(cloneId)
       }
     }
     initialize()
-  }, [code])
+  }, [code, cloneId])
 
   const loadOptions = async () => {
     try {
@@ -186,26 +186,45 @@ export default function VehicleForm() {
     }
   }
 
-  const loadVehicleForClone = async (cloneId) => {
+  const loadVehicleForClone = async (targetCloneId) => {
     try {
-      const vehicle = await vehiclesApi.getById(cloneId)
+      setInitialLoading(true)
+      const [vehicle, existingCharges] = await Promise.all([
+        vehiclesApi.getById(targetCloneId),
+        canEditChargesStep
+          ? chargesApi.list({ vehicleId: targetCloneId, year: selectedYear })
+          : Promise.resolve([]),
+      ])
+      setClonedFromCode(vehicle.code || '')
       reset({
         code: '',
-        registration_plate: vehicle.registration_plate,
-        ww_plate: vehicle.ww_plate || '',
-        chassis_number: vehicle.chassis_number || '',
-        vehicle_type: vehicle.vehicle_type,
-        brand: vehicle.brand,
-        fuel_type: vehicle.fuel_type,
-        purchase_date: vehicle.purchase_date,
+        registration_plate: '',
+        ww_plate: '',
+        chassis_number: '',
+        vehicle_type: vehicle.vehicle_type || '',
+        brand: vehicle.brand || '',
+        fuel_type: vehicle.fuel_type || '',
+        purchase_date: vehicle.purchase_date || '',
         puissance_fiscale: vehicle.puissance_fiscale || '',
         ptac: vehicle.ptac || '',
-        category_id: vehicle.category_id || '',
+        category_id: vehicle.category?.name || '',
         status: 'active',
         notes: vehicle.notes || '',
       })
+      if (existingCharges && existingCharges.length > 0) {
+        const chargeMap = {}
+        existingCharges.forEach((c) => {
+          if (c.amount != null && Number(c.amount) > 0) {
+            chargeMap[String(c.charge_type_id)] = c.amount.toString()
+          }
+        })
+        setClonedChargeValues(chargeMap)
+      }
     } catch (error) {
+      showToast(t('vehicles.failedToLoadVehicle'), 'error')
       console.error('Error loading vehicle for clone:', error)
+    } finally {
+      setInitialLoading(false)
     }
   }
 
@@ -339,7 +358,7 @@ export default function VehicleForm() {
       setChargeTypes(types || [])
 
       const existing = vid ? await chargesApi.list({ vehicleId: vid, year: selectedYear }) : []
-      const map = {}
+      const map = { ...(clonedChargeValues || {}) }
       ;(existing || []).forEach((c) => {
         map[String(c.charge_type_id)] = c.amount?.toString() || ''
       })
@@ -407,8 +426,17 @@ export default function VehicleForm() {
       {/* Form */}
       <Card>
         <h1 className="text-2xl font-bold mb-2 text-foreground">
-          {isEdit ? t('vehicles.editVehicle') : t('vehicles.addVehicle')}
+          {isEdit
+            ? t('vehicles.editVehicle')
+            : clonedFromCode
+              ? t('vehicles.duplicateVehicleTitle')
+              : t('vehicles.addVehicle')}
         </h1>
+        {!isEdit && clonedFromCode && (
+          <p className="mb-4 text-sm text-muted-foreground">
+            {t('vehicles.duplicateHint', { code: clonedFromCode })}
+          </p>
+        )}
         {canEditChargesStep ? (
           <div className="mb-8">
             <StepIndicator t={t} step={step} />

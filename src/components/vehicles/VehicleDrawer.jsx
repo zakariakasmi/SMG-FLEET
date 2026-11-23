@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { XClose, Truck01 as Truck } from '@untitledui/icons'
+import { XClose, Truck01 as Truck, Copy01 as Duplicate } from '@untitledui/icons'
 import { vehiclesApi, chargesApi } from '../../services/api'
 import {
   formatCurrency,
@@ -46,6 +47,7 @@ function SectionTitle({ children }) {
 
 export default function VehicleDrawer({ vehicle, isOpen, onClose, onChanged }) {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const { can } = useAuth()
   const { showToast } = useToast()
   const { selectedYear } = useYear()
@@ -104,6 +106,19 @@ export default function VehicleDrawer({ vehicle, isOpen, onClose, onChanged }) {
         footerCls="px-6 py-5"
         footer={
           <div className="flex w-full flex-col-reverse gap-3 sm:flex-row">
+            {can('addVehicles') && detailVehicle && (
+              <Button
+                variant="secondary"
+                className="sm:flex-1"
+                onClick={() => {
+                  onClose()
+                  navigate(`/vehicles/new?clone=${detailVehicle.id}`)
+                }}
+              >
+                <Duplicate {...SF} className="w-4 h-4 mr-1.5" />
+                {t('vehicles.duplicate')}
+              </Button>
+            )}
             {can('editVehicles') && (
               <Button
                 variant="secondary"

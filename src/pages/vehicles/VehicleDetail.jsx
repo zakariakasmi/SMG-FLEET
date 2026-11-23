@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Edit01 as Edit, Trash01 as Trash2, Plus, ArrowLeft, Truck01 as Truck, Clock } from '@untitledui/icons'
+import { Edit01 as Edit, Trash01 as Trash2, Plus, ArrowLeft, Truck01 as Truck, Clock, Copy01 as Duplicate } from '@untitledui/icons'
 import { vehiclesApi, chargesApi } from '../../services/api'
 import { formatDate, formatNumber, formatCurrency, getStatusBadge, getVehicleTypeLabel } from '../../utils/formatters'
 import { vehicleAnnualTotal, vehicleMonthlyTotal } from '../../utils/calculations'
@@ -203,7 +203,7 @@ export default function VehicleDetail() {
             </div>
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {can('addTachograph') && (
               <Button
                 variant="secondary"
@@ -211,6 +211,15 @@ export default function VehicleDetail() {
               >
                 <Clock {...SF} className="w-4 h-4 mr-2" />
                 {t('tachograph.logRevision')}
+              </Button>
+            )}
+            {can('addVehicles') && (
+              <Button
+                variant="secondary"
+                onClick={() => navigate(`/vehicles/new?clone=${vehicle.id}`)}
+              >
+                <Duplicate {...SF} className="w-4 h-4 mr-2" />
+                {t('vehicles.duplicate')}
               </Button>
             )}
             {can('editVehicles') && (
@@ -297,6 +306,31 @@ export default function VehicleDetail() {
                   setSelectedCharge(row)
                   setEditChargeModalOpen(true)
                 } : undefined}
+                getRowActions={(row) =>
+                  can('editCharges')
+                    ? [
+                        {
+                          type: 'label',
+                          label: row.charge_type?.display_name || t('vehicles.chargeType'),
+                        },
+                        {
+                          id: 'edit-charge',
+                          label: t('common.edit'),
+                          icon: Edit,
+                          shortcut: 'E',
+                          onSelect: (r) => {
+                            setSelectedCharge(r)
+                            setEditChargeModalOpen(true)
+                          },
+                        },
+                      ]
+                    : []
+                }
+                getRowCopyText={(row) =>
+                  row.charge_type?.display_name
+                    ? `${row.charge_type.display_name}: ${formatCurrency(row.amount)}`
+                    : formatCurrency(row.amount)
+                }
               />
             )}
           </Card>

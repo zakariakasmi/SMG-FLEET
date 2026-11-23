@@ -38,13 +38,37 @@ export const VEHICLE_TARGETS = [
     key: 'ww_plate',
     required: false,
     labelKey: 'import.fields.ww_plate',
-    aliases: ['ww_plate', 'ww', 'plaque_ww', 'matricule_ww', 'immatriculation_ww'],
+    aliases: [
+      'ww_plate',
+      'ww',
+      'plaque_ww',
+      'matricule_ww',
+      'immatriculation_ww',
+      'ww_immatriculation',
+      'n_ww',
+      'no_ww',
+      'num_ww',
+      'numero_ww',
+    ],
   },
   {
     key: 'chassis_number',
     required: false,
     labelKey: 'import.fields.chassis_number',
-    aliases: ['chassis_number', 'chassis', 'numero_chassis', 'numero_de_chassis', 'n_chassis', 'no_chassis', 'num_chassis', 'vin'],
+    aliases: [
+      'chassis_number',
+      'chassis',
+      'numero_chassis',
+      'numero_de_chassis',
+      'n_chassis',
+      'no_chassis',
+      'num_chassis',
+      'vin',
+      'numero_vin',
+      'serie',
+      'n_serie',
+      'numero_serie',
+    ],
   },
   {
     key: 'vehicle_type',
@@ -137,7 +161,7 @@ export function autoDetectMapping(headers, importType, chargeTypes) {
   return headers.map((header, index) => {
     let target = ''
 
-    if (importType === 'vehicles') {
+    if (importType === 'vehicles' || importType === 'vehicle_updates') {
       target = checkAliases(header, VEHICLE_TARGETS)?.key || ''
     } else {
       const base = checkAliases(header, CHARGE_BASE_TARGETS)
@@ -176,6 +200,12 @@ export function validateMapping(mapping, importType) {
     const missing = VEHICLE_TARGETS.filter((x) => x.required).filter((x) => !assigned.has(x.key))
     if (missing.length) {
       problems.push({ type: 'missingRequired', targets: missing.map((x) => x.key) })
+    }
+  } else if (importType === 'vehicle_updates') {
+    if (!assigned.has('code') && !assigned.has('registration_plate')) {
+      problems.push({ type: 'missingIdentifier' })
+    } else if (assigned.size < 2) {
+      problems.push({ type: 'needOneUpdateColumn' })
     }
   } else {
     const chargeCount = [...assigned.keys()].filter((k) => isChargeTarget(k)).length
@@ -386,13 +416,193 @@ export function buildChargeRow({ index, row, mapping, refData }) {
   }
 }
 
+// Builds one partial-update vehicle row (only mapped & non-empty fields are updated).
+export function buildVehicleUpdateRow({ index, row, mapping, refData }) {
+  const rowNumber = index + 1
+  const issues = []
+  const mappedTargets = new Set(
+    (mapping || []).map((m) => m.target).filter((t) => t && t !== IGNORE_TARGET)
+  )
+
+  const matchByCode = mappedTargets.has('code')
+  const code = matchByCode ? valueOf(row, mapping, 'code').toUpperCase() : ''
+  const rawPlate = mappedTargets.has('registration_plate')
+    ? valueOf(row, mapping, 'registration_plate').toUpperCase()
+    : ''
+
+  let existing = null
+  if (matchByCode) {
+    if (!code) {
+      issues.push(issue('code', 'import.errors.required'))
+    } else if (!/^[A-Z0-9]+$/.test(code)) {
+      issues.push(issue('code', 'import.errors.codeFormat'))
+    } else {
+      existing = refData.vehicleByCode.get(code) || null
+      if (!existing) {
+        issues.push(issue('code', 'import.errors.vehicleNotFound', { code }))
+      }
+    }
+  } else {
+    if (!rawPlate) {
+      issues.push(issue('registration_plate', 'import.errors.required'))
+    } else {
+      existing = refData.vehicleByPlate.get(rawPlate) || null
+      if (!existing) {
+        issues.push(issue('registration_plate', 'import.errors.vehicleNotFoundByPlate', { value: rawPlate }))
+      }
+    }
+  }
+
+  const updates = {}
+  const values = {
+    code: existing?.code || code,
+    registration_plate: rawPlate || existing?.registration_plate || '',
+  }
+
+  if (matchByCode && mappedTargets.has('registration_plate') && rawPlate) {
+    updates.registration_plate = rawPlate
+    values.registration_plate = rawPlate
+  }
+
+  if (mappedTargets.has('ww_plate')) {
+    const ww = valueOf(row, mapping, 'ww_plate').toUpperCase()
+    if (ww) {
+      updates.ww_plate = ww
+      values.ww_plate = ww
+    }
+  }
+
+  if (mappedTargets.has('chassis_number')) {
+    const ch = valueOf(row, mapping, 'chassis_number').toUpperCase()
+    if (ch) {
+      updates.chassis_number = ch
+      values.chassis_number = ch
+    }
+  }
+
+  if (mappedTargets.has('vehicle_type')) {
+    const vt = valueOf(row, mapping, 'vehicle_type').toLowerCase()
+    if (vt) {
+      updates.vehicle_type = vt
+      values.vehicle_type = vt
+    }
+  }
+
+  if (mappedTargets.has('brand')) {
+    const br = valueOf(row, mapping, 'brand')
+    if (br) {
+      updates.brand = br
+      values.brand = br
+    }
+  }
+
+  if (mappedTargets.has('fuel_type')) {
+    const ft = valueOf(row, mapping, 'fuel_type')
+    if (ft) {
+      updates.fuel_type = ft
+      values.fuel_type = ft
+    }
+  }
+
+  if (mappedTargets.has('purchase_date')) {
+    const rawDate = valueOf(row, mapping, 'purchase_date')
+    if (rawDate) {
+      const parsed = parseDate(rawDate)
+      if (!parsed) {
+        issues.push(issue('purchase_date', 'import.errors.invalidDate'))
+      } else {
+        updates.purchase_date = parsed
+        values.purchase_date = parsed
+      }
+    }
+  }
+
+  if (mappedTargets.has('category')) {
+    const cat = valueOf(row, mapping, 'category')
+    if (cat) {
+      if (refData.categoryById.has(cat.toLowerCase())) {
+        updates.category_id = refData.categoryById.get(cat.toLowerCase())
+        values.category = cat
+      } else if (/^\d+$/.test(cat) && refData.categoryIds.has(Number(cat))) {
+        updates.category_id = Number(cat)
+        values.category = cat
+      } else {
+        issues.push(issue('category', 'import.errors.unknownCategory', { value: cat }))
+      }
+    }
+  }
+
+  if (mappedTargets.has('status')) {
+    const st = valueOf(row, mapping, 'status').toLowerCase()
+    if (st) {
+      if (!['active', 'sold'].includes(st)) {
+        issues.push(issue('status', 'import.errors.invalidStatus'))
+      } else {
+        updates.status = st
+        values.status = st
+      }
+    }
+  }
+
+  if (mappedTargets.has('puissance_fiscale')) {
+    const hpRaw = valueOf(row, mapping, 'puissance_fiscale')
+    if (hpRaw) {
+      const n = parseNumber(hpRaw)
+      if (n === null || Number.isNaN(n) || n < 0) {
+        issues.push(issue('puissance_fiscale', 'import.errors.invalidNumber'))
+      } else {
+        const rounded = Math.round(n)
+        updates.puissance_fiscale = rounded
+        values.puissance_fiscale = rounded
+      }
+    }
+  }
+
+  if (mappedTargets.has('ptac')) {
+    const ptacRaw = valueOf(row, mapping, 'ptac')
+    if (ptacRaw) {
+      const n = parseNumber(ptacRaw)
+      if (n === null || Number.isNaN(n)) {
+        issues.push(issue('ptac', 'import.errors.invalidNumber'))
+      } else {
+        updates.ptac = n
+        values.ptac = n
+      }
+    }
+  }
+
+  if (mappedTargets.has('notes')) {
+    const notes = valueOf(row, mapping, 'notes')
+    if (notes) {
+      updates.notes = notes
+      values.notes = notes
+    }
+  }
+
+  if (issues.length === 0 && Object.keys(updates).length === 0) {
+    issues.push(issue('row', 'import.errors.noFieldsToUpdate'))
+  }
+
+  return {
+    rowNumber,
+    code: values.code || '',
+    registration_plate: values.registration_plate || '',
+    rawPlate,
+    matchByCode,
+    existingId: existing?.id || null,
+    issues,
+    updates,
+    values,
+  }
+}
+
 // Runs DB-aware duplicate checks and computes the validation summary.
 export function buildValidationState({ rawRows, mapping, importType, refData }) {
-  const rows = rawRows.map((row, index) =>
-    importType === 'vehicles'
-      ? buildVehicleRow({ index, row, mapping, refData })
-      : buildChargeRow({ index, row, mapping, refData })
-  )
+  const rows = rawRows.map((row, index) => {
+    if (importType === 'vehicles') return buildVehicleRow({ index, row, mapping, refData })
+    if (importType === 'vehicle_updates') return buildVehicleUpdateRow({ index, row, mapping, refData })
+    return buildChargeRow({ index, row, mapping, refData })
+  })
 
   if (importType === 'vehicles') {
     const seenCodes = new Set()
@@ -421,6 +631,37 @@ export function buildValidationState({ rawRows, mapping, importType, refData }) 
         }
       }
     })
+  } else if (importType === 'vehicle_updates') {
+    const seenCodes = new Set()
+    const seenPlates = new Set()
+    rows.forEach((row) => {
+      if (row.matchByCode) {
+        if (row.code && !row.issues.some((i) => i.field === 'code' && i.key === 'import.errors.required')) {
+          if (seenCodes.has(row.code)) {
+            row.issues.push(issue('code', 'import.errors.dupCodeInFile'))
+          } else {
+            seenCodes.add(row.code)
+          }
+        }
+        if (row.rawPlate) {
+          if (seenPlates.has(row.rawPlate)) {
+            row.issues.push(issue('registration_plate', 'import.errors.dupPlateInFile'))
+          } else {
+            seenPlates.add(row.rawPlate)
+            const plateOwner = refData.vehicleByPlate.get(row.rawPlate)
+            if (plateOwner && row.existingId && plateOwner.id !== row.existingId) {
+              row.issues.push(issue('registration_plate', 'import.errors.dupPlateInDb', { code: plateOwner.code }))
+            }
+          }
+        }
+      } else if (row.rawPlate) {
+        if (seenPlates.has(row.rawPlate)) {
+          row.issues.push(issue('registration_plate', 'import.errors.dupPlateInFile'))
+        } else {
+          seenPlates.add(row.rawPlate)
+        }
+      }
+    })
   } else {
     const seenChargeKeys = new Set()
     rows.forEach((row) => {
@@ -439,7 +680,13 @@ export function buildValidationState({ rawRows, mapping, importType, refData }) 
 
   rows.forEach((row) => {
     const hasError = row.issues.length > 0
-    row.status = hasError ? 'invalid' : importType === 'vehicles' && row.existingId ? 'update' : 'valid'
+    if (hasError) {
+      row.status = 'invalid'
+    } else if (importType === 'vehicle_updates' || (importType === 'vehicles' && row.existingId)) {
+      row.status = 'update'
+    } else {
+      row.status = 'valid'
+    }
   })
 
   const summary = {
@@ -449,7 +696,9 @@ export function buildValidationState({ rawRows, mapping, importType, refData }) 
     duplicates: rows.filter((r) => r.issues.some((i) => i.key.includes('dup'))).length,
     toAdd: importType === 'vehicles'
       ? rows.filter((r) => r.status === 'valid').length
-      : rows.filter((r) => r.status === 'valid').reduce((n, r) => n + r.entries.length, 0),
+      : importType === 'vehicle_updates'
+        ? 0
+        : rows.filter((r) => r.status === 'valid').reduce((n, r) => n + r.entries.length, 0),
     toUpdate: rows.filter((r) => r.status === 'update').length,
     toSkip: rows.filter((r) => r.status === 'invalid').length,
   }

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Calendar, Truck01, CurrencyDollar as Dollar } from '@untitledui/icons'
+import { Calendar, Truck01, CurrencyDollar as Dollar, ArrowUpRight } from '@untitledui/icons'
 import { dashboardApi } from '../services/api'
 import { formatCurrency, formatNumber, getVehicleTypeLabel } from '../utils/formatters'
 import KpiCard from '../components/ui/KpiCard'
@@ -12,7 +13,7 @@ import { useYear } from '../context/YearContext'
 
 const PAGE_SIZE = 10
 
-function TableCard({ title, subtitle, columns, rows, empty, paginate }) {
+function TableCard({ title, subtitle, columns, rows, empty, paginate, onRowClick, getRowActions }) {
   const [page, setPage] = useState(1)
   const { t } = useTranslation()
   const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
@@ -31,6 +32,9 @@ function TableCard({ title, subtitle, columns, rows, empty, paginate }) {
         columns={columns}
         data={visibleRows}
         emptyMessage={empty}
+        onRowClick={onRowClick}
+        getRowActions={getRowActions}
+        showShortcutHint={false}
         pagination={paginate && totalPages > 1}
         currentPage={page}
         totalPages={totalPages}
@@ -41,6 +45,7 @@ function TableCard({ title, subtitle, columns, rows, empty, paginate }) {
 }
 
 export default function Dashboard() {
+  const navigate = useNavigate()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const { selectedYear } = useYear()
@@ -181,7 +186,6 @@ export default function Dashboard() {
       {/* Vehicles by Category */}
       <TableCard
         title={t('dashboard.vehiclesByCategory')}
-        subtitle={canViewCharges ? t('dashboard.annualTotal', { year: selectedYear }) : undefined}
         columns={categoryColumns}
         rows={categories}
         empty={t('dashboard.emptyVehicles')}
@@ -219,6 +223,24 @@ export default function Dashboard() {
           rows={vehicleCharges}
           empty={t('dashboard.emptyCharges', { year: selectedYear })}
           paginate={vehicleCharges.length > 10}
+          onRowClick={(row) => row.code && navigate(`/vehicles/${row.code}`)}
+          getRowActions={(row) =>
+            row.code
+              ? [
+                  {
+                    type: 'label',
+                    label: [row.code, row.registration_plate].filter(Boolean).join(' · '),
+                  },
+                  {
+                    id: 'open',
+                    label: t('ui.openFullPage'),
+                    icon: ArrowUpRight,
+                    shortcut: 'Enter',
+                    onSelect: (r) => navigate(`/vehicles/${r.code}`),
+                  },
+                ]
+              : []
+          }
         />
       )}
 

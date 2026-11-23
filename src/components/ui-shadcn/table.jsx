@@ -39,7 +39,10 @@ function TableBody({
   return (
     <tbody
       data-slot="table-body"
-      className={cn("[&_tr:last-child]:border-0", className)}
+      className={cn(
+        "[&_tr:last-child]:border-0 [&>tr]:transition-colors [&>tr]:duration-150 [&>tr:hover]:bg-slate-200/75 dark:[&>tr:hover]:bg-slate-700/70",
+        className
+      )}
       {...props}
     />
   )
@@ -69,7 +72,7 @@ function TableRow({
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b transition-colors hover:bg-muted/50 group-data-[state=selected]:bg-muted",
+        "border-b transition-colors duration-150 data-[state=selected]:bg-primary/[0.08] data-[state=selected]:hover:bg-primary/[0.12]",
         className
       )}
       {...props}

@@ -19,6 +19,10 @@ export default {
           DEFAULT: 'hsl(var(--warning) / <alpha-value>)',
           foreground: 'hsl(var(--warning-foreground) / <alpha-value>)',
         },
+        brand: {
+          DEFAULT: 'hsl(var(--brand) / <alpha-value>)',
+          foreground: 'hsl(var(--brand-foreground) / <alpha-value>)',
+        },
         /* Slate gray scale (navy-tinted neutrals) */
         gray: {
           50: '#F8FAFC',

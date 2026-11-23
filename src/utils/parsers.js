@@ -96,6 +96,7 @@ export async function parseImportFile(file, sheetName) {
     const target = sheetName || sheetNames[0] || null
     return {
       sheetNames,
+      rowsBySheet,
       selectedSheet: target,
       rows: target ? rowsBySheet[target] || [] : [],
     }

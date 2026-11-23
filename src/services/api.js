@@ -33,6 +33,18 @@ function getMissingOptionalColumns(error) {
   return cols
 }
 
+function isMissingWwPlateError(error) {
+  return getMissingOptionalColumns(error).includes('ww_plate')
+}
+
+export const TACHO_ALERTS_CHANGED_EVENT = 'smg:tacho-alerts-changed'
+
+function notifyTachoAlertsChanged() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(TACHO_ALERTS_CHANGED_EVENT))
+  }
+}
+
 // =====================================================
 // VEHICLES
 // =====================================================
@@ -86,7 +98,7 @@ export const vehiclesApi = {
   // Server-side search/filter/sort/pagination backed by the vehicle_summary_for_year
   // RPC — the view can't take a filter, so the function takes the year as an argument.
   // Returns { data, count } — the list page never loads the whole fleet.
-  async search(filters = {}) {
+  async _runSummarySearch(filters = {}, { selectCols = null, from = null, to = null, countMode = 'exact', orderBy = null } = {}) {
     const {
       search = '',
       status = '',
@@ -95,20 +107,21 @@ export const vehiclesApi = {
       categoryId = '',
       hp = '',
       tonnage = '',
-      sortBy = 'code',
-      sortDir = 'asc',
-      page = 1,
-      pageSize = 10,
+      sortBy = 'id',
+      sortDir = 'desc',
       year = new Date().getFullYear(),
     } = filters
 
     const SORTABLE = {
+      id: 'id',
       code: 'code',
       registration_plate: 'registration_plate',
       ww_plate: 'ww_plate',
       chassis_number: 'chassis_number',
       vehicle_type: 'vehicle_type',
       brand: 'brand',
+      fuel_type: 'fuel_type',
+      purchase_date: 'purchase_date',
       status: 'status',
       puissance_fiscale: 'puissance_fiscale',
       ptac: 'ptac',
@@ -116,17 +129,27 @@ export const vehiclesApi = {
       total_charges: 'total_charges',
     }
     const ascending = sortDir !== 'desc'
-    const safePage = Math.max(1, parseInt(page, 10) || 1)
-    const safePageSize = Math.max(1, parseInt(pageSize, 10) || 10)
-    const from = (safePage - 1) * safePageSize
 
-    const runSearch = async ({ includeWw, includeChassis, extraSearchIds = [] }) => {
+    const runQuery = async ({ includeWw, includeChassis, extraSearchIds = [] }) => {
       const blockedSort =
         (!includeWw && sortBy === 'ww_plate') || (!includeChassis && sortBy === 'chassis_number')
-      const column = blockedSort ? 'code' : SORTABLE[sortBy] || 'code'
+      const column = orderBy || (blockedSort ? 'id' : SORTABLE[sortBy] || 'id')
       let query = supabase
-        .rpc('vehicle_summary_for_year', { p_year: Number(year) || new Date().getFullYear() }, { count: 'exact' })
-        .order(column, { ascending })
+        .rpc(
+          'vehicle_summary_for_year',
+          { p_year: Number(year) || new Date().getFullYear() },
+          countMode ? { count: countMode } : undefined
+        )
+      if (selectCols) {
+        query = query.select(selectCols)
+      }
+      query = query.order(column, { ascending, nullsFirst: false })
+      if (column !== 'code' && column !== 'id') {
+        query = query.order('code', { ascending: true, nullsFirst: false })
+      }
+      if (column !== 'id') {
+        query = query.order('id', { ascending: false })
+      }
 
       if (search) {
         const clauses = [
@@ -148,13 +171,15 @@ export const vehiclesApi = {
       if (hp) query = query.eq('puissance_fiscale', Number(hp))
       if (tonnage) query = query.eq('ptac', Number(tonnage))
 
-      query = query.range(from, from + safePageSize - 1)
+      if (from != null && to != null) {
+        query = query.range(from, to)
+      }
       return query
     }
 
     let includeWw = true
     let includeChassis = true
-    let { data, count, error } = await runSearch({ includeWw, includeChassis })
+    let { data, count, error } = await runQuery({ includeWw, includeChassis })
     for (let attempt = 0; attempt < 2 && error; attempt++) {
       const missing = getMissingOptionalColumns(error)
       if (missing.length === 0) break
@@ -176,13 +201,30 @@ export const vehiclesApi = {
           }
         }
       }
-      ;({ data, count, error } = await runSearch({
+      ;({ data, count, error } = await runQuery({
         includeWw,
         includeChassis,
         extraSearchIds: [...extraIdsSet],
       }))
     }
     if (error) throw error
+    return { data: data || [], count: count || 0 }
+  },
+
+  async search(filters = {}) {
+    const {
+      page = 1,
+      pageSize = 10,
+    } = filters
+    const safePage = Math.max(1, parseInt(page, 10) || 1)
+    const safePageSize = Math.max(1, parseInt(pageSize, 10) || 10)
+    const from = (safePage - 1) * safePageSize
+
+    const { data, count } = await this._runSummarySearch(filters, {
+      from,
+      to: from + safePageSize - 1,
+      countMode: 'exact',
+    })
 
     let rows = data || []
     if (rows.length > 0) {
@@ -212,6 +254,25 @@ export const vehiclesApi = {
     }
 
     return { data: rows, count: count || 0 }
+  },
+
+  async searchIds(filters = {}) {
+    const rows = []
+    let from = 0
+    for (;;) {
+      const { data } = await this._runSummarySearch(filters, {
+        selectCols: 'id, code',
+        from,
+        to: from + REST_PAGE_SIZE - 1,
+        countMode: null,
+        orderBy: 'code',
+      })
+      if (!data.length) break
+      rows.push(...data.map((r) => ({ id: r.id, code: r.code })))
+      from += data.length
+      if (data.length < REST_PAGE_SIZE) break
+    }
+    return rows
   },
 
   // Distinct brands plus the canonical vehicle types for the server-side filter
@@ -312,6 +373,67 @@ export const vehiclesApi = {
     if (error) throw error
   },
 
+  async bulkUpdate(ids, updates) {
+    const cleanIds = [...new Set((ids || []).map((id) => Number(id)).filter((n) => Number.isFinite(n)))]
+    if (cleanIds.length === 0) return []
+
+    const basePayload = {}
+    Object.entries(updates || {}).forEach(([key, value]) => {
+      if (value !== undefined) basePayload[key] = value
+    })
+    if (Object.keys(basePayload).length === 0) return []
+
+    const CHUNK_SIZE = 100
+    const updated = []
+    for (let i = 0; i < cleanIds.length; i += CHUNK_SIZE) {
+      const chunk = cleanIds.slice(i, i + CHUNK_SIZE)
+      let payload = { ...basePayload }
+      let { data, error } = await supabase
+        .from('vehicles')
+        .update(payload)
+        .in('id', chunk)
+        .select(`
+          *,
+          category:vehicle_categories(id, name)
+        `)
+      for (let attempt = 0; attempt < 2 && error; attempt++) {
+        const missing = getMissingOptionalColumns(error)
+        if (missing.length === 0) break
+        const nonEmptyMissing = missing.filter((col) => payload[col] !== null && payload[col] !== undefined && payload[col] !== '')
+        if (nonEmptyMissing.length > 0) {
+          throw new Error(
+            `Database column missing (${nonEmptyMissing.join(', ')}). Run supabase/2026-11-17-vehicle-chassis-number.sql in your Supabase SQL Editor.`
+          )
+        }
+        missing.forEach((col) => {
+          delete payload[col]
+        })
+        ;({ data, error } = await supabase
+          .from('vehicles')
+          .update(payload)
+          .in('id', chunk)
+          .select(`
+            *,
+            category:vehicle_categories(id, name)
+          `))
+      }
+      if (error) throw error
+      if (data?.length) updated.push(...data)
+    }
+    return updated
+  },
+
+  async bulkDelete(ids) {
+    const cleanIds = [...new Set((ids || []).map((id) => Number(id)).filter((n) => Number.isFinite(n)))]
+    if (cleanIds.length === 0) return
+    const CHUNK_SIZE = 100
+    for (let i = 0; i < cleanIds.length; i += CHUNK_SIZE) {
+      const chunk = cleanIds.slice(i, i + CHUNK_SIZE)
+      const { error } = await supabase.from('vehicles').delete().in('id', chunk)
+      if (error) throw error
+    }
+  },
+
   async findByCode(code) {
     const { data, error } = await supabase
       .from('vehicles')
@@ -325,11 +447,12 @@ export const vehiclesApi = {
   // Lean id/code/plate list used by the import wizard for duplicate
   // detection and FK resolution — never loads the full fleet.
   async listKeys() {
-    const { data, error } = await supabase
-      .from('vehicles')
-      .select('id, code, registration_plate')
-    if (error) throw error
-    return data || []
+    return fetchAllRows(() =>
+      supabase
+        .from('vehicles')
+        .select('id, code, registration_plate')
+        .order('id', { ascending: true })
+    )
   },
 }
 
@@ -1091,11 +1214,29 @@ const TACHO_DEMAND_SELECT = `
   )
 `
 
-// Lightweight shape for the header notification bell: the reference, the site
-// and the vehicles are all a "new demand" alert needs.
-const TACHO_DEMAND_BELL_SELECT = `
-  id, reference, requested_on, chantier, requested_by,
+// Lightweight shapes for the header notification bell.
+const TACHO_OPERATION_BELL_SELECT_BASE = `
+  id, vehicle_id, performed_on, price_paid, reference, purchase_order,
+  vehicle:vehicles(id, code, registration_plate),
+  supplier:tacho_suppliers(id, name),
+  items:tacho_operation_items(id, vehicle_id, vehicle:vehicles(id, code, registration_plate))
+`
+
+const TACHO_OPERATION_BELL_SELECT = `
+  id, vehicle_id, performed_on, price_paid, reference, purchase_order,
+  vehicle:vehicles(id, code, registration_plate, ww_plate),
+  supplier:tacho_suppliers(id, name),
+  items:tacho_operation_items(id, vehicle_id, vehicle:vehicles(id, code, registration_plate, ww_plate))
+`
+
+const TACHO_DEMAND_BELL_SELECT_BASE = `
+  id, reference, status, operation_id, requested_on, chantier, requested_by,
   items:tacho_demand_items(id, kind, vehicle:vehicles(id, code, registration_plate))
+`
+
+const TACHO_DEMAND_BELL_SELECT = `
+  id, reference, status, operation_id, requested_on, chantier, requested_by,
+  items:tacho_demand_items(id, kind, vehicle:vehicles(id, code, registration_plate, ww_plate))
 `
 
 // Line prices are HT. `price_paid` is their sum (also HT); `vat_amount` and
@@ -1452,6 +1593,7 @@ export const tachographApi = {
         console.error('Could not link the demand to its operation:', e)
       }
     }
+    notifyTachoAlertsChanged()
     return { ...data, items }
   },
 
@@ -1468,33 +1610,45 @@ export const tachographApi = {
     if (error) throw error
 
     await replaceOperationItems(id, items)
+    notifyTachoAlertsChanged()
     return { ...data, items }
   },
 
   async deleteOperation(id) {
     const { error } = await supabase.from('tacho_operations').delete().eq('id', id)
     if (error) throw error
+    notifyTachoAlertsChanged()
   },
 
-  // Operations still without a purchase order (BC). Backs the notification bell
-  // in the header and the "missing BC" filter of the operations list: any
-  // operation lacking a BC is an alert, oldest first so the most overdue line
-  // is the one shown at the top.
-  async listMissingPurchaseOrders() {
-    const rows = await fetchAllRows(() =>
+  // Operations still missing a delivery note (BL / `reference`) or a purchase
+  // order (BC / `purchase_order`). Backs the header notification bell and the
+  // missing-documents filter of the operations list, oldest first.
+  async listMissingDocuments() {
+    const buildQuery = (selectStr) => () =>
       supabase
         .from('tacho_operations')
-        // The bell only needs the header, not the article lines.
-        .select(
-          'id, vehicle_id, performed_on, price_paid, reference, purchase_order, vehicle:vehicles(id, code, registration_plate), supplier:tacho_suppliers(id, name)'
-        )
+        .select(selectStr)
         .order('performed_on', { ascending: true })
         .order('id', { ascending: true })
-    )
 
-    // `purchase_order` is normalised to null on write, but a blank string from
-    // an older row still counts as missing.
-    return rows.filter((row) => !String(row.purchase_order || '').trim())
+    let rows
+    try {
+      rows = await fetchAllRows(buildQuery(TACHO_OPERATION_BELL_SELECT))
+    } catch (error) {
+      if (isMissingWwPlateError(error)) {
+        rows = await fetchAllRows(buildQuery(TACHO_OPERATION_BELL_SELECT_BASE))
+      } else {
+        throw error
+      }
+    }
+
+    return rows.filter(
+      (row) => !String(row.reference || '').trim() || !String(row.purchase_order || '').trim()
+    )
+  },
+
+  async listMissingPurchaseOrders() {
+    return this.listMissingDocuments()
   },
 
   // Latest operation per vehicle that carries a next-due date. If a vehicle is
@@ -1557,20 +1711,34 @@ export const tachographApi = {
     }
   },
 
-  // Demands still waiting for the fleet manager (En cours). Backs the header
-  // notification bell; newest first. A demand that already carries its
-  // operation is "Traité", never a new demand, so it is excluded even if its
-  // stored status lags behind.
-  async listOpenDemands() {
-    return fetchAllRows(() =>
-      supabase
+  // Demands missing a linked operation (`operation_id` is null), regardless of
+  // intermediate status (open / done / closed without operation). Backs the
+  // header notification bell; newest first.
+  async listDemandsMissingOperation(filters = {}) {
+    const buildQuery = (selectStr) => () => {
+      let query = supabase
         .from('tacho_demands')
-        .select(TACHO_DEMAND_BELL_SELECT)
-        .eq('status', 'open')
+        .select(selectStr)
         .is('operation_id', null)
         .order('requested_on', { ascending: false })
         .order('id', { ascending: false })
-    )
+
+      if (filters.createdBy) query = query.eq('created_by', filters.createdBy)
+      return query
+    }
+
+    try {
+      return await fetchAllRows(buildQuery(TACHO_DEMAND_BELL_SELECT))
+    } catch (error) {
+      if (isMissingWwPlateError(error)) {
+        return fetchAllRows(buildQuery(TACHO_DEMAND_BELL_SELECT_BASE))
+      }
+      throw error
+    }
+  },
+
+  async listOpenDemands(filters = {}) {
+    return this.listDemandsMissingOperation(filters)
   },
 
   async getDemand(id) {
@@ -1609,6 +1777,7 @@ export const tachographApi = {
       await supabase.from('tacho_demands').delete().eq('id', data.id)
       throw e
     }
+    notifyTachoAlertsChanged()
     return { ...data, items }
   },
 
@@ -1625,12 +1794,14 @@ export const tachographApi = {
     if (error) throw error
 
     await replaceDemandItems(id, items)
+    notifyTachoAlertsChanged()
     return { ...data, items }
   },
 
   async deleteDemand(id) {
     const { error } = await supabase.from('tacho_demands').delete().eq('id', id)
     if (error) throw error
+    notifyTachoAlertsChanged()
   },
 
   // En cours → Traité → Terminé. Logging the operation completes the demand
@@ -1645,5 +1816,6 @@ export const tachographApi = {
       .update({ status, updated_at: new Date().toISOString() })
       .eq('id', id)
     if (error) throw error
+    notifyTachoAlertsChanged()
   },
 }

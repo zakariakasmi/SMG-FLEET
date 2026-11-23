@@ -60,10 +60,10 @@ export default function EditVehicleModal({ vehicle, isOpen, onClose, onSuccess }
       vehicle_type: vehicle.vehicle_type,
       brand: vehicle.brand,
       fuel_type: vehicle.fuel_type,
-      purchase_date: vehicle.purchase_date,
+      purchase_date: vehicle.purchase_date || '',
       puissance_fiscale: vehicle.puissance_fiscale || '',
       ptac: vehicle.ptac || '',
-      category_id: vehicle.category?.name || vehicle.category_id || '',
+      category_id: vehicle.category?.name || vehicle.category_name || vehicle.category_id || '',
       status: vehicle.status,
       notes: vehicle.notes || '',
     })

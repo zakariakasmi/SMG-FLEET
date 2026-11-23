@@ -30,7 +30,6 @@ import Table from '../../components/ui/Table'
 import Modal, { ConfirmModal } from '../../components/ui/Modal'
 import EmptyState from '../../components/ui/EmptyState'
 import { PageSpinner } from '../../components/ui/Spinner'
-import TachographTabs from './TachographTabs'
 
 const SF = { strokeWidth: 1.75, fill: 'none' }
 
@@ -57,7 +56,9 @@ const rowLines = (row) =>
 
 const rowHT = (row) => rowLines(row).reduce((sum, line) => sum + (Number(line.price) || 0), 0)
 
+const hasDeliveryNote = (row) => Boolean(String(row.reference || '').trim())
 const hasPurchaseOrder = (row) => Boolean(String(row.purchase_order || '').trim())
+const hasMissingDocs = (row) => !hasDeliveryNote(row) || !hasPurchaseOrder(row)
 
 // Days elapsed since the operation; a future date counts as zero.
 const ageInDays = (row) => Math.max(0, -(daysUntil(row.performed_on) ?? 0))
@@ -142,7 +143,7 @@ export default function TachographOperations() {
   const [chantier, setChantier] = useState('')
   const [month, setMonth] = useState('')
   const [year, setYear] = useState('')
-  const [bc, setBc] = useState('')
+  const [docFilter, setDocFilter] = useState('')
   const [viewing, setViewing] = useState(null)
 
   const [modalOpen, setModalOpen] = useState(false)
@@ -151,6 +152,7 @@ export default function TachographOperations() {
   // The demand the form was opened from, shown as a banner in the modal.
   const [linkedDemand, setLinkedDemand] = useState(null)
   const demandLinkRef = useRef('')
+  const searchInputRef = useRef(null)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(null)
   const [deletingBusy, setDeletingBusy] = useState(false)
@@ -258,15 +260,32 @@ export default function TachographOperations() {
       })
   }, [loading, searchParams, setSearchParams, openCreate, showToast, t])
 
-  // Deep link from the notification bell: /tachograph?bc=missing
+  // Deep links from the notification bell:
+  // /tachograph?missing=docs|bl|bc&op=<id> or /tachograph?bc=missing|present
   useEffect(() => {
-    const param = searchParams.get('bc')
-    if (param !== 'missing' && param !== 'present') return
-    setBc(param)
+    const missingParam = searchParams.get('missing')
+    const bcParam = searchParams.get('bc')
+    const opParam = searchParams.get('op')
+    if (!missingParam && !bcParam && !opParam) return
+
+    if (missingParam === 'docs') setDocFilter('missing_docs')
+    else if (missingParam === 'bl') setDocFilter('missing_bl')
+    else if (missingParam === 'bc') setDocFilter('missing_bc')
+    else if (bcParam === 'missing') setDocFilter('missing_bc')
+    else if (bcParam === 'present') setDocFilter('complete')
+
+    if (opParam && loading) return
+    if (opParam) {
+      const match = rows.find((r) => String(r.id) === String(opParam))
+      if (match) setViewing(match)
+    }
+
     const next = new URLSearchParams(searchParams)
+    next.delete('missing')
     next.delete('bc')
+    next.delete('op')
     setSearchParams(next, { replace: true })
-  }, [searchParams, setSearchParams])
+  }, [searchParams, setSearchParams, loading, rows])
 
   const closeModal = () => {
     if (saving) return
@@ -598,15 +617,17 @@ export default function TachographOperations() {
     })
   }, [rows, search, supplierId, chantier, operationTypeId, month, year, i18n.language])
 
-  // Counts for the BC quick filter, on everything else already filtered.
-  const missingPurchaseOrders = preFiltered.filter((row) => !hasPurchaseOrder(row)).length
-  const withPurchaseOrder = preFiltered.length - missingPurchaseOrders
+  // Counts for the BL/BC quick filter, on everything else already filtered.
+  const missingDocsCount = preFiltered.filter(hasMissingDocs).length
+  const completeDocsCount = preFiltered.length - missingDocsCount
 
   const filtered = useMemo(() => {
-    if (bc === 'missing') return preFiltered.filter((row) => !hasPurchaseOrder(row))
-    if (bc === 'present') return preFiltered.filter((row) => hasPurchaseOrder(row))
+    if (docFilter === 'missing_docs') return preFiltered.filter(hasMissingDocs)
+    if (docFilter === 'missing_bl') return preFiltered.filter((row) => !hasDeliveryNote(row))
+    if (docFilter === 'missing_bc') return preFiltered.filter((row) => !hasPurchaseOrder(row))
+    if (docFilter === 'complete') return preFiltered.filter((row) => !hasMissingDocs(row))
     return preFiltered
-  }, [preFiltered, bc])
+  }, [preFiltered, docFilter])
 
   const currentYear = String(new Date().getFullYear())
   // The KPI row follows the period picker: chosen month, else chosen year, else
@@ -695,7 +716,7 @@ export default function TachographOperations() {
       { label: t('tachograph.supplier'), value: row.supplier?.name },
       { label: t('tachograph.performedOn'), value: formatDate(row.performed_on) },
       { label: t('tachograph.chantier'), value: row.chantier },
-      { label: t('tachograph.blNo'), value: row.reference },
+      { label: t('tachograph.blNo'), value: row.reference, missing: !hasDeliveryNote(row) },
       { label: t('tachograph.purchaseOrder'), value: row.purchase_order, missing: !hasPurchaseOrder(row) },
       { label: t('tachograph.vehicle'), vehicles },
     ]
@@ -764,7 +785,10 @@ export default function TachographOperations() {
                   const lineTotals = totalsOf(line.price, rate)
                   const vehicle = line.vehicle || row.vehicle
                   return (
-                    <tr key={line.id ?? index} className="border-t border-border/60">
+                    <tr
+                      key={line.id ?? index}
+                      className="border-t border-border/60 transition-colors hover:bg-slate-200/75 dark:hover:bg-slate-700/70"
+                    >
                       <td className="px-3 py-2 text-foreground">
                         {operationTypeLabel(line.operation_type, i18n.language) || '—'}
                       </td>
@@ -875,12 +899,18 @@ export default function TachographOperations() {
       key: 'reference',
       label: t('tachograph.blNo'),
       sortable: true,
-      render: (row) =>
-        row.reference ? (
-          <span className="font-medium text-foreground">{row.reference}</span>
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        ),
+      render: (row) => {
+        if (hasDeliveryNote(row)) return <span className="font-medium text-foreground">{row.reference}</span>
+        const age = ageInDays(row)
+        return (
+          <span
+            title={age > 0 ? t('tachograph.notifDaysLate', { count: age }) : undefined}
+            className="rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold text-destructive"
+          >
+            {t('tachograph.bcMissing')}
+          </span>
+        )
+      },
     },
     {
       key: 'purchase_order',
@@ -1028,6 +1058,66 @@ export default function TachographOperations() {
     },
   ]
 
+  const getOperationRowActions = (row) => {
+    const actions = [
+      {
+        type: 'label',
+        label: [row.reference || t('tachograph.bcMissing'), row.supplier?.name].filter(Boolean).join(' · '),
+      },
+      {
+        id: 'view',
+        label: t('tachograph.operationDetails'),
+        icon: Eye,
+        shortcut: 'Enter',
+        onSelect: (r) => setViewing(r),
+      },
+    ]
+
+    if (canEdit) {
+      actions.push({
+        id: 'edit',
+        label: t('common.edit'),
+        icon: Edit,
+        shortcut: 'E',
+        onSelect: (r) => openEdit(r),
+      })
+    }
+
+    if (canDelete) {
+      actions.push({ type: 'separator' })
+      actions.push({
+        id: 'delete',
+        label: t('common.delete'),
+        icon: Trash,
+        variant: 'destructive',
+        shortcut: 'Del',
+        keyCode: 'delete',
+        onSelect: (r) => setDeleting(r),
+      })
+    }
+
+    return actions
+  }
+
+  const operationShortcuts = [
+    {
+      key: '/',
+      keyLabel: '/',
+      label: t('ui.shortcutFocusSearch'),
+      onTrigger: () => searchInputRef.current?.focus(),
+    },
+    ...(canCreate
+      ? [
+          {
+            key: 'n',
+            keyLabel: 'N',
+            label: t('tachograph.newOperation'),
+            onTrigger: () => openCreate(),
+          },
+        ]
+      : []),
+  ]
+
   if (loading) return <PageSpinner message={t('common.loading')} />
 
   if (error) {
@@ -1046,8 +1136,6 @@ export default function TachographOperations() {
 
   return (
     <div className="space-y-6">
-      <TachographTabs />
-
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-2xl font-bold tracking-tight text-foreground">
           {t('tachograph.operationsTitle')}
@@ -1096,22 +1184,30 @@ export default function TachographOperations() {
       <Card padding={false} className="p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div
-            className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5"
+            className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5"
             role="group"
-            aria-label={t('tachograph.bcFilterLabel')}
+            aria-label={t('tachograph.docsFilterLabel')}
           >
             {[
               { value: '', label: t('tachograph.bcFilterAll'), count: preFiltered.length },
-              { value: 'missing', label: t('tachograph.bcFilterMissing'), count: missingPurchaseOrders },
-              { value: 'present', label: t('tachograph.bcFilterPresent'), count: withPurchaseOrder },
+              {
+                value: 'missing_docs',
+                label: t('tachograph.docsFilterMissing'),
+                count: missingDocsCount,
+                alert: missingDocsCount > 0,
+              },
+              {
+                value: 'complete',
+                label: t('tachograph.docsFilterComplete'),
+                count: completeDocsCount,
+              },
             ].map((option) => {
-              const active = bc === option.value
-              const alert = option.value === 'missing' && option.count > 0
+              const active = docFilter === option.value
               return (
                 <button
                   key={option.value || 'all'}
                   type="button"
-                  onClick={() => setBc(option.value)}
+                  onClick={() => setDocFilter(option.value)}
                   aria-pressed={active}
                   className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
                     active
@@ -1122,7 +1218,7 @@ export default function TachographOperations() {
                   {option.label}
                   <span
                     className={`rounded-full px-1.5 text-[11px] tabular-nums ${
-                      alert ? 'bg-destructive/10 text-destructive' : 'bg-muted text-muted-foreground'
+                      option.alert ? 'bg-destructive/10 text-destructive' : 'bg-muted text-muted-foreground'
                     }`}
                   >
                     {option.count}
@@ -1138,6 +1234,7 @@ export default function TachographOperations() {
 
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           <Input
+            ref={searchInputRef}
             placeholder={t('tachograph.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -1210,6 +1307,9 @@ export default function TachographOperations() {
           data={filtered}
           emptyMessage={t('ui.noData')}
           onRowClick={setViewing}
+          getRowActions={getOperationRowActions}
+          getRowCopyText={(row) => row.reference || row.purchase_order || row.vehicle?.code}
+          shortcuts={operationShortcuts}
         />
       )}
 

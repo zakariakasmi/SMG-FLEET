@@ -3,7 +3,6 @@ import { Menu01, Globe01, Sun, Moon01 } from '@untitledui/icons'
 import { useTheme } from '../../context/ThemeContext'
 import { useYear } from '../../context/YearContext'
 import { useAuth } from '../../context/AuthContext'
-import NotificationBell from './NotificationBell'
 
 const SF_PROPS = { strokeWidth: 1.75, fill: 'none' }
 
@@ -42,8 +41,6 @@ export default function Header({ onMenuClick }) {
             <p className="text-sm font-medium text-foreground">{t('login.fleetManager')}</p>
             <p className="text-xs text-muted-foreground">SMG Fleet</p>
           </div>
-
-          <NotificationBell />
 
           <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5">
             {canViewCharges && (

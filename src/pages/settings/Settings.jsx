@@ -33,6 +33,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogMedia, AlertDialogTitle } from '../../components/ui-shadcn/alert-dialog'
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '../../components/ui-shadcn/collapsible'
 import { Separator } from '../../components/ui-shadcn/separator'
+import {
+  ContextMenu,
+  ContextMenuTrigger,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+} from '../../components/ui-shadcn/context-menu'
 import Modal from '../../components/ui/Modal'
 import PermissionPicker from '../../components/settings/PermissionPicker'
 
@@ -113,20 +121,36 @@ function ReferenceItemsTable({ t, items, countOf, onEdit, onDelete, icon: Icon }
         <TableBody>
           {items.map((item) => {
             return (
-              <TableRow key={item.id}>
-                <TableCell>
-                  <div className="flex min-w-0 items-center gap-2">
-                    {Icon && <Icon className="size-4 shrink-0 text-muted-foreground" />}
-                    <span className="block truncate text-sm font-medium text-foreground">{item.name}</span>
-                  </div>
-                </TableCell>
-                <TableCell className="text-right">
-                  <span className="text-sm font-medium tabular-nums text-foreground">{countOf(item)}</span>
-                </TableCell>
-                <TableCell className="text-right">
-                  <RowActions onEdit={() => onEdit(item)} onDelete={() => onDelete(item)} t={t} />
-                </TableCell>
-              </TableRow>
+              <ContextMenu key={item.id} modal={false}>
+                <ContextMenuTrigger asChild>
+                  <TableRow>
+                    <TableCell>
+                      <div className="flex min-w-0 items-center gap-2">
+                        {Icon && <Icon className="size-4 shrink-0 text-muted-foreground" />}
+                        <span className="block truncate text-sm font-medium text-foreground">{item.name}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <span className="text-sm font-medium tabular-nums text-foreground">{countOf(item)}</span>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <RowActions onEdit={() => onEdit(item)} onDelete={() => onDelete(item)} t={t} />
+                    </TableCell>
+                  </TableRow>
+                </ContextMenuTrigger>
+                <ContextMenuContent className="w-48">
+                  <ContextMenuLabel className="truncate">{item.name}</ContextMenuLabel>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem onSelect={() => onEdit(item)}>
+                    <Edit />
+                    {t('common.edit')}
+                  </ContextMenuItem>
+                  <ContextMenuItem variant="destructive" onSelect={() => onDelete(item)}>
+                    <Trash2 />
+                    {t('common.delete')}
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
             )
           })}
         </TableBody>
@@ -312,39 +336,56 @@ function UsersTab({ t }) {
               {users.map((u) => {
                 const self = Number(u.id) === Number(currentUser?.id)
                 const admin = u.role === 'admin'
+                const label = (u.display_name || '').trim() || u.email || u.username || '—'
                 return (
-                  <TableRow key={u.id}>
-                    <TableCell>
-                      <div className="flex items-center gap-3">
-                        <Avatar className="size-9">
-                          <AvatarFallback className={admin ? 'bg-primary/10 text-primary' : undefined}>
-                            {initials(u)}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span className="truncate font-medium">
-                            {(u.display_name || '').trim() || u.email || u.username || '—'}
-                          </span>
-                          {self && <Badge variant="outline">{t('settings.you')}</Badge>}
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell">
-                      <span className="text-sm text-muted-foreground">{caption(u)}</span>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={admin ? 'default' : 'secondary'}>{roleLabel(u.role)}</Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end">
-                        <RowActions
-                          onEdit={() => openEdit(u)}
-                          onDelete={() => requestDelete(u)}
-                          t={t}
-                        />
-                      </div>
-                    </TableCell>
-                  </TableRow>
+                  <ContextMenu key={u.id} modal={false}>
+                    <ContextMenuTrigger asChild>
+                      <TableRow>
+                        <TableCell>
+                          <div className="flex items-center gap-3">
+                            <Avatar className="size-9">
+                              <AvatarFallback className="bg-brand font-semibold text-brand-foreground">
+                                {initials(u)}
+                              </AvatarFallback>
+                            </Avatar>
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="truncate font-medium">
+                                {label}
+                              </span>
+                              {self && <Badge variant="outline">{t('settings.you')}</Badge>}
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell className="hidden md:table-cell">
+                          <span className="text-sm text-muted-foreground">{caption(u)}</span>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={admin ? 'default' : 'secondary'}>{roleLabel(u.role)}</Badge>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end">
+                            <RowActions
+                              onEdit={() => openEdit(u)}
+                              onDelete={() => requestDelete(u)}
+                              t={t}
+                            />
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    </ContextMenuTrigger>
+                    <ContextMenuContent className="w-48">
+                      <ContextMenuLabel className="truncate">{label}</ContextMenuLabel>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem onSelect={() => openEdit(u)}>
+                        <Edit />
+                        {t('common.edit')}
+                      </ContextMenuItem>
+                      <ContextMenuItem variant="destructive" onSelect={() => requestDelete(u)}>
+                        <Trash2 />
+                        {t('common.delete')}
+                      </ContextMenuItem>
+                    </ContextMenuContent>
+                  </ContextMenu>
                 )
               })}
             </TableBody>
@@ -832,24 +873,40 @@ function ChargeTypesTab({ t }) {
             </TableHeader>
             <TableBody>
               {items.map((c) => (
-                <TableRow key={c.id}>
-                  <TableCell>
-                    <div className="flex min-w-0 items-center gap-2">
-                      <Receipt className="size-4 shrink-0 text-muted-foreground" />
-                      <span className="block truncate text-sm font-medium text-foreground">{c.display_name}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <span className="text-sm font-medium tabular-nums text-foreground">{c.vehicleCount}</span>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <RowActions
-                      onEdit={() => openEdit(c)}
-                      onDelete={() => { setCurrent(c); setDeleteOpen(true) }}
-                      t={t}
-                    />
-                  </TableCell>
-                </TableRow>
+                <ContextMenu key={c.id} modal={false}>
+                  <ContextMenuTrigger asChild>
+                    <TableRow>
+                      <TableCell>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Receipt className="size-4 shrink-0 text-muted-foreground" />
+                          <span className="block truncate text-sm font-medium text-foreground">{c.display_name}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <span className="text-sm font-medium tabular-nums text-foreground">{c.vehicleCount}</span>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <RowActions
+                          onEdit={() => openEdit(c)}
+                          onDelete={() => { setCurrent(c); setDeleteOpen(true) }}
+                          t={t}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  </ContextMenuTrigger>
+                  <ContextMenuContent className="w-48">
+                    <ContextMenuLabel className="truncate">{c.display_name}</ContextMenuLabel>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem onSelect={() => openEdit(c)}>
+                      <Edit />
+                      {t('common.edit')}
+                    </ContextMenuItem>
+                    <ContextMenuItem variant="destructive" onSelect={() => { setCurrent(c); setDeleteOpen(true) }}>
+                      <Trash2 />
+                      {t('common.delete')}
+                    </ContextMenuItem>
+                  </ContextMenuContent>
+                </ContextMenu>
               ))}
             </TableBody>
           </Table>
@@ -1084,28 +1141,44 @@ function TachographItemsTab({ t }) {
             </TableHeader>
             <TableBody>
               {items.map((item) => (
-                <TableRow key={item.id}>
-                  <TableCell>
-                    <div className="flex min-w-0 items-center gap-2">
-                      <Tool className="size-4 shrink-0 text-muted-foreground" />
-                      <span className="truncate text-sm font-medium text-foreground">
-                        {item.name_fr || item.name_en}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <span className="text-sm font-medium tabular-nums text-foreground">
-                      {item.operationCount}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <RowActions
-                      onEdit={() => openEdit(item)}
-                      onDelete={() => { setCurrent(item); setDeleteOpen(true) }}
-                      t={t}
-                    />
-                  </TableCell>
-                </TableRow>
+                <ContextMenu key={item.id} modal={false}>
+                  <ContextMenuTrigger asChild>
+                    <TableRow>
+                      <TableCell>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Tool className="size-4 shrink-0 text-muted-foreground" />
+                          <span className="truncate text-sm font-medium text-foreground">
+                            {item.name_fr || item.name_en}
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <span className="text-sm font-medium tabular-nums text-foreground">
+                          {item.operationCount}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <RowActions
+                          onEdit={() => openEdit(item)}
+                          onDelete={() => { setCurrent(item); setDeleteOpen(true) }}
+                          t={t}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  </ContextMenuTrigger>
+                  <ContextMenuContent className="w-48">
+                    <ContextMenuLabel className="truncate">{item.name_fr || item.name_en}</ContextMenuLabel>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem onSelect={() => openEdit(item)}>
+                      <Edit />
+                      {t('common.edit')}
+                    </ContextMenuItem>
+                    <ContextMenuItem variant="destructive" onSelect={() => { setCurrent(item); setDeleteOpen(true) }}>
+                      <Trash2 />
+                      {t('common.delete')}
+                    </ContextMenuItem>
+                  </ContextMenuContent>
+                </ContextMenu>
               ))}
             </TableBody>
           </Table>
@@ -1268,7 +1341,7 @@ function AccountTab({ t }) {
       <Card>
         <CardContent className="flex items-center gap-3 pt-4">
           <Avatar size="lg">
-            <AvatarFallback className={roleAdmin ? 'bg-primary/10 text-primary' : undefined}>
+            <AvatarFallback className="bg-brand font-semibold text-brand-foreground">
               {initials}
             </AvatarFallback>
           </Avatar>
