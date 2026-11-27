@@ -27,6 +27,7 @@ function createInitialDb(): Record<string, Row[]> {
         username: 'admin',
         email: 'admin@smg.local',
         display_name: 'Administrateur',
+        chantier: null,
         role: 'admin',
         permissions: [],
         created_at: '2026-01-01T08:00:00Z',
@@ -37,6 +38,7 @@ function createInitialDb(): Record<string, Row[]> {
         username: 'demo',
         email: 'demo@smg-fleet.ma',
         display_name: 'Gestionnaire Flotte',
+        chantier: null,
         role: 'admin',
         permissions: [],
         created_at: '2026-01-02T08:00:00Z',
@@ -836,6 +838,7 @@ export function createMockSupabaseClient() {
           username,
           email,
           display_name: params.p_display_name || username,
+          chantier: String(params.p_chantier || '').trim() || null,
           role: params.p_role || 'user',
           permissions: params.p_permissions || [],
         })

@@ -149,6 +149,7 @@ CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
   username VARCHAR(100) UNIQUE NOT NULL,
   display_name VARCHAR(100),
+  chantier VARCHAR(255),
   role VARCHAR(20) DEFAULT 'user' CHECK (role IN ('admin', 'user')),
   created_at TIMESTAMP DEFAULT NOW(),
   permissions TEXT[] DEFAULT '{}'::TEXT[],
@@ -307,9 +308,10 @@ $$;
 REVOKE ALL ON FUNCTION public.user_has_permission(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.user_has_permission(text) TO authenticated;
 
--- create_app_user(email, password, display_name, role, permissions, username)
+-- create_app_user(email, password, display_name, role, permissions, username, chantier)
 -- Creates a matching auth.users + auth.identities row and the public.users
 -- row. Admin only (verified via is_admin()).
+DROP FUNCTION IF EXISTS public.create_app_user(text, text, text, text, text[], text, text);
 DROP FUNCTION IF EXISTS public.create_app_user(text, text, text, text, text[], text);
 DROP FUNCTION IF EXISTS public.create_app_user(text, text, text, text, text[]);
 
@@ -319,7 +321,8 @@ CREATE OR REPLACE FUNCTION public.create_app_user(
   p_display_name text DEFAULT NULL,
   p_role text DEFAULT 'user',
   p_permissions text[] DEFAULT '{}'::text[],
-  p_username text DEFAULT NULL
+  p_username text DEFAULT NULL,
+  p_chantier text DEFAULT NULL
 )
 RETURNS TABLE(
   id integer,
@@ -327,6 +330,7 @@ RETURNS TABLE(
   username varchar,
   email varchar,
   display_name varchar,
+  chantier varchar,
   role varchar,
   permissions text[],
   created_at timestamp
@@ -429,25 +433,26 @@ BEGIN
     array_to_string(v_ident_values, ', ')
   );
 
-  INSERT INTO users (username, email, auth_id, display_name, role, permissions)
+  INSERT INTO users (username, email, auth_id, display_name, chantier, role, permissions)
   VALUES (
     v_username,
     v_email,
     v_auth_id,
     COALESCE(NULLIF(p_display_name, ''), v_username),
+    NULLIF(trim(p_chantier), ''),
     COALESCE(NULLIF(p_role, ''), 'user'),
     COALESCE(p_permissions, '{}'::text[])
   )
   RETURNING users.id INTO v_id;
 
   RETURN QUERY
-  SELECT u.id, u.auth_id, u.username, u.email, u.display_name, u.role, u.permissions, u.created_at
+  SELECT u.id, u.auth_id, u.username, u.email, u.display_name, u.chantier, u.role, u.permissions, u.created_at
   FROM users u
   WHERE u.id = v_id;
 END;
 $$;
 
-GRANT EXECUTE ON FUNCTION public.create_app_user(text, text, text, text, text[], text) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.create_app_user(text, text, text, text, text[], text, text) TO anon, authenticated;
 
 -- update_own_profile(display_name)
 -- The ONLY channel through which a user edits their own row. Scoped to the
@@ -464,6 +469,7 @@ RETURNS TABLE(
   email varchar,
   auth_id uuid,
   display_name varchar,
+  chantier varchar,
   role varchar,
   permissions text[],
   created_at timestamp
@@ -485,7 +491,7 @@ BEGIN
   END IF;
 
   RETURN QUERY
-  SELECT u.id, u.username, u.email, u.auth_id, u.display_name, u.role, u.permissions, u.created_at
+  SELECT u.id, u.username, u.email, u.auth_id, u.display_name, u.chantier, u.role, u.permissions, u.created_at
   FROM users u
   WHERE u.id = v_id;
 END;

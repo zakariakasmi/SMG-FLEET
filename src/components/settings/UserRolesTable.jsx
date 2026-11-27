@@ -186,6 +186,7 @@ export default function UserRolesTable({
         displayName,
         user.email,
         user.username,
+        user.chantier,
         roleTitle,
         ...summary.modules.flatMap((m) => [m.label, ...m.capabilities]),
       ]
@@ -355,9 +356,10 @@ export default function UserRolesTable({
           <Table>
             <TableHeader className="bg-muted/35">
               <TableRow className="hover:bg-transparent">
-                <TableHead className="w-[240px] px-4">{t('settings.userCol')}</TableHead>
-                <TableHead className="w-[185px]">{t('settings.roleProfileCol')}</TableHead>
-                <TableHead className="hidden md:table-cell min-w-[320px]">
+                <TableHead className="w-[220px] px-4">{t('settings.userCol')}</TableHead>
+                <TableHead className="hidden sm:table-cell w-[170px]">{t('settings.chantierCol')}</TableHead>
+                <TableHead className="w-[180px]">{t('settings.roleProfileCol')}</TableHead>
+                <TableHead className="hidden md:table-cell min-w-[280px]">
                   {t('settings.granularPermissionsCol')}
                 </TableHead>
                 <TableHead className="w-[140px] px-4 text-right">
@@ -406,8 +408,24 @@ export default function UserRolesTable({
                                     {user.email}
                                   </p>
                                 )}
+                                {user.chantier && (
+                                  <p className="mt-0.5 truncate text-xs text-muted-foreground sm:hidden">
+                                    {user.chantier}
+                                  </p>
+                                )}
                               </div>
                             </div>
+                          </TableCell>
+
+                          {/* Worksite / Chantier */}
+                          <TableCell className="hidden sm:table-cell py-3">
+                            {user.chantier ? (
+                              <span className="block truncate text-sm font-medium text-foreground" title={user.chantier}>
+                                {user.chantier}
+                              </span>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            )}
                           </TableCell>
 
                           {/* Role & Profile */}
@@ -582,7 +600,7 @@ export default function UserRolesTable({
 
                     {isExpanded && (
                       <TableRow className="bg-muted/20 hover:bg-muted/20">
-                        <TableCell colSpan={4} className="px-4 py-3.5 whitespace-normal">
+                        <TableCell colSpan={5} className="px-4 py-3.5 whitespace-normal">
                           <GranularMatrixDetail user={user} t={t} />
                         </TableCell>
                       </TableRow>

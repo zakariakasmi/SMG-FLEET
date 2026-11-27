@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowLeft, Check, Save01 as Save, Shield01 as Shield, User01 as UserIcon } from '@untitledui/icons'
 import { useTranslation } from 'react-i18next'
-import { usersApi } from '../../services/api'
+import { tachographApi, usersApi } from '../../services/api'
 import { useToast } from '../../context/ToastContext'
 import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
@@ -25,6 +25,7 @@ const INITIAL_FORM = {
   email: '',
   password: '',
   display_name: '',
+  chantier: '',
   role: 'user',
   // Everything is ticked by default except the fleet-manager demand scope: a
   // new user sees their own demands until it is granted explicitly.
@@ -40,10 +41,33 @@ export default function AddUser() {
   const [step, setStep] = useState(1)
   const [form, setForm] = useState({ ...INITIAL_FORM, permissions: [...INITIAL_FORM.permissions] })
   const [saving, setSaving] = useState(false)
+  const [chantierSuggestions, setChantierSuggestions] = useState([])
 
   const isDirty = JSON.stringify(form) !== JSON.stringify(INITIAL_FORM)
 
   useEffect(() => { setDirty(isDirty) }, [isDirty, setDirty])
+
+  useEffect(() => {
+    let active = true
+    Promise.allSettled([
+      usersApi.list(),
+      tachographApi.listOperations(),
+      tachographApi.listDemands(),
+    ]).then(([usersRes, opsRes, demandsRes]) => {
+      if (!active) return
+      const values = new Set()
+      for (const res of [usersRes, opsRes, demandsRes]) {
+        if (res.status === 'fulfilled' && Array.isArray(res.value)) {
+          for (const row of res.value) {
+            const val = (row?.chantier || '').trim()
+            if (val) values.add(val)
+          }
+        }
+      }
+      setChantierSuggestions([...values].sort((a, b) => a.localeCompare(b)))
+    })
+    return () => { active = false }
+  }, [])
 
   const isAdminForm = form.role === 'admin'
 
@@ -80,6 +104,7 @@ export default function AddUser() {
         email: form.email.trim(),
         password: form.password,
         display_name: form.display_name.trim(),
+        chantier: form.chantier.trim() || null,
         role: form.role,
         permissions,
       })
@@ -160,12 +185,27 @@ export default function AddUser() {
               required
             />
             <Input
-              className="md:col-span-2"
               label={t('settings.displayName')}
               value={form.display_name}
               onChange={(e) => setForm({ ...form, display_name: e.target.value })}
               placeholder={t('settings.optionalPlaceholder')}
             />
+            <div>
+              <Input
+                label={t('settings.chantier')}
+                list="add-user-chantiers"
+                autoComplete="off"
+                value={form.chantier}
+                onChange={(e) => setForm({ ...form, chantier: e.target.value })}
+                placeholder={t('settings.chantierPlaceholder')}
+              />
+              <datalist id="add-user-chantiers">
+                {chantierSuggestions.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+              <p className="mt-1.5 text-xs text-muted-foreground">{t('settings.chantierHint')}</p>
+            </div>
           </div>
         )}
 
@@ -224,10 +264,11 @@ export default function AddUser() {
           const summary = summarizePermissions(form.permissions, t)
           return (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
                   { label: t('settings.email'), value: form.email.trim() },
                   { label: t('settings.displayName'), value: form.display_name.trim() || '—' },
+                  { label: t('settings.chantier'), value: form.chantier.trim() || '—' },
                   { label: t('settings.role'), value: t(isAdminForm ? 'settings.roleAdmin' : 'settings.roleUser') },
                 ].map((row) => (
                   <div key={row.label} className="rounded-lg px-5 py-4 border border-border">

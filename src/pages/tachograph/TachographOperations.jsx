@@ -1834,10 +1834,10 @@ export default function TachographOperations() {
         />
       </div>
 
-      <Card padding={false} className="p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <Card padding={false} className="min-w-0 p-3.5 sm:p-4">
+        <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-3">
           <div
-            className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5"
+            className="flex max-w-full overflow-x-auto no-scrollbar sm:inline-flex sm:flex-wrap items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5"
             role="group"
             aria-label={t('tachograph.docsFilterLabel')}
           >
@@ -1984,9 +1984,9 @@ export default function TachographOperations() {
         }
         size="xl"
         scrollable
-        headerCls="flex items-start justify-between gap-3 border-b border-border px-5 py-4 sm:px-6"
-        bodyCls="p-5 sm:p-6"
-        footerCls="flex items-center justify-end gap-3 border-t border-border px-5 py-4 sm:px-6"
+        headerCls="flex items-start justify-between gap-3 border-b border-border px-4 py-3.5 sm:px-6 sm:py-4"
+        bodyCls="p-4 sm:p-6"
+        footerCls="flex flex-wrap items-center justify-end gap-2 sm:gap-3 border-t border-border px-4 py-3.5 sm:px-6 sm:py-4"
         footer={
           <>
             <Button variant="outline" onClick={closeModal} disabled={saving}>
@@ -2023,7 +2023,7 @@ export default function TachographOperations() {
             </div>
           </div>
         )}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
           <Select
             label={t('tachograph.supplier')}
             required
@@ -2039,7 +2039,7 @@ export default function TachographOperations() {
             value={form.performed_on}
             onChange={(e) => setForm({ ...form, performed_on: e.target.value })}
           />
-          <div>
+          <div className="min-w-0">
             <Input
               label={t('tachograph.chantier')}
               list="tacho-chantiers"
@@ -2091,27 +2091,27 @@ export default function TachographOperations() {
                   type="button"
                   onClick={() => switchEntryMode('by_vehicle')}
                   aria-pressed={form.entryMode === 'by_vehicle'}
-                  className={`flex min-h-[48px] items-center justify-center gap-2.5 whitespace-nowrap rounded-lg px-4 py-2.5 text-[15px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                  className={`flex min-h-[44px] sm:min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 sm:px-4 py-2 text-[13px] sm:text-[15px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
                     form.entryMode === 'by_vehicle'
                       ? 'bg-brand text-brand-foreground shadow-sm'
                       : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
                   }`}
                 >
-                  <Truck01 {...SF} className="h-5 w-5 shrink-0" />
-                  <span>{t('tachograph.modeByVehicle')}</span>
+                  <Truck01 {...SF} className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
+                  <span className="truncate">{t('tachograph.modeByVehicle')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => switchEntryMode('by_article')}
                   aria-pressed={form.entryMode === 'by_article'}
-                  className={`flex min-h-[48px] items-center justify-center gap-2.5 whitespace-nowrap rounded-lg px-4 py-2.5 text-[15px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                  className={`flex min-h-[44px] sm:min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 sm:px-4 py-2 text-[13px] sm:text-[15px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
                     form.entryMode === 'by_article'
                       ? 'bg-brand text-brand-foreground shadow-sm'
                       : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
                   }`}
                 >
-                  <Tool01 {...SF} className="h-5 w-5 shrink-0" />
-                  <span>{t('tachograph.modeByArticle')}</span>
+                  <Tool01 {...SF} className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
+                  <span className="truncate">{t('tachograph.modeByArticle')}</span>
                 </button>
               </div>
 
@@ -2358,6 +2358,7 @@ export default function TachographOperations() {
                             t('tachograph.addAllMatchingVehicles', { count })
                           }
                           noMatchesText={t('tachograph.noVehiclesFound')}
+                          doneLabel={t('common.close')}
                         />
 
                         {ag.vehicles.length === 0 ? (

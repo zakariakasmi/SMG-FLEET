@@ -29,7 +29,7 @@ function ProtectedRoute({ children }) {
   if (loading) {
     return (
       <div
-        className="min-h-screen flex items-center justify-center bg-background text-foreground"
+        className="min-h-dvh flex items-center justify-center bg-background text-foreground"
       >
         <div
           className="animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent"
@@ -54,7 +54,7 @@ function PermittedRoute({ scope, scopes, fallback, children }) {
   if (loading) {
     return (
       <div
-        className="min-h-screen flex items-center justify-center bg-background text-foreground"
+        className="min-h-dvh flex items-center justify-center bg-background text-foreground"
       >
         <div
           className="animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent"
@@ -82,7 +82,7 @@ function IndexRoute() {
   if (loading) {
     return (
       <div
-        className="min-h-screen flex items-center justify-center bg-background text-foreground"
+        className="min-h-dvh flex items-center justify-center bg-background text-foreground"
       >
         <div
           className="animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent"
@@ -104,7 +104,7 @@ function AdminRoute({ children }) {
   if (loading) {
     return (
       <div
-        className="min-h-screen flex items-center justify-center bg-background text-foreground"
+        className="min-h-dvh flex items-center justify-center bg-background text-foreground"
       >
         <div
           className="animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent"
@@ -126,7 +126,7 @@ function PublicRoute({ children }) {
   if (loading) {
     return (
       <div
-        className="min-h-screen flex items-center justify-center bg-background text-foreground"
+        className="min-h-dvh flex items-center justify-center bg-background text-foreground"
       >
         <div
           className="animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent"

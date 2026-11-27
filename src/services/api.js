@@ -444,15 +444,27 @@ export const vehiclesApi = {
     return data
   },
 
-  // Lean id/code/plate list used by the import wizard for duplicate
-  // detection and FK resolution — never loads the full fleet.
+  // Lean id/code/plate list used by the import wizard and tachograph vehicle
+  // pickers — never loads the full fleet.
   async listKeys() {
-    return fetchAllRows(() =>
-      supabase
-        .from('vehicles')
-        .select('id, code, registration_plate')
-        .order('id', { ascending: true })
-    )
+    try {
+      return await fetchAllRows(() =>
+        supabase
+          .from('vehicles')
+          .select('id, code, registration_plate, ww_plate')
+          .order('id', { ascending: true })
+      )
+    } catch (error) {
+      if (isMissingWwPlateError(error)) {
+        return fetchAllRows(() =>
+          supabase
+            .from('vehicles')
+            .select('id, code, registration_plate')
+            .order('id', { ascending: true })
+        )
+      }
+      throw error
+    }
   },
 }
 
@@ -798,30 +810,55 @@ export const fuelTypesApi = {
 // =====================================================
 // USERS
 // =====================================================
-const USER_COLUMNS = 'id, username, email, auth_id, display_name, role, permissions, created_at'
+const USER_COLUMNS_BASE = 'id, username, email, auth_id, display_name, role, permissions, created_at'
+const USER_COLUMNS = 'id, username, email, auth_id, display_name, chantier, role, permissions, created_at'
+
+function isMissingChantierColumnError(error) {
+  const msg = String(error?.message || '')
+  return (
+    error?.code === '42703' ||
+    error?.code === 'PGRST204' ||
+    error?.code === 'PGRST202' ||
+    /chantier/i.test(msg)
+  )
+}
 
 async function fetchProfileByAuthId(authId) {
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('users')
     .select(USER_COLUMNS)
     .eq('auth_id', authId)
     .maybeSingle()
+  if (error && isMissingChantierColumnError(error)) {
+    ;({ data, error } = await supabase
+      .from('users')
+      .select(USER_COLUMNS_BASE)
+      .eq('auth_id', authId)
+      .maybeSingle())
+  }
   if (error) throw error
   return data || null
 }
 
 export const usersApi = {
   async list() {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('users')
       .select(USER_COLUMNS)
       .order('created_at')
+    if (error && isMissingChantierColumnError(error)) {
+      ;({ data, error } = await supabase
+        .from('users')
+        .select(USER_COLUMNS_BASE)
+        .order('created_at'))
+    }
     if (error) throw error
     return data
   },
 
   async create(user) {
-    const { data, error } = await supabase
+    const chantier = user.chantier?.trim() || null
+    let { data, error } = await supabase
       .rpc('create_app_user', {
         p_email: user.email,
         p_password: user.password,
@@ -829,25 +866,54 @@ export const usersApi = {
         p_role: user.role || 'user',
         p_permissions: user.permissions || [],
         p_username: user.username || '',
+        p_chantier: chantier,
       })
+    if (error && isMissingChantierColumnError(error)) {
+      ;({ data, error } = await supabase
+        .rpc('create_app_user', {
+          p_email: user.email,
+          p_password: user.password,
+          p_display_name: user.display_name || '',
+          p_role: user.role || 'user',
+          p_permissions: user.permissions || [],
+          p_username: user.username || '',
+        }))
+    }
     if (error) throw error
     return data[0]
   },
 
   async update(id, updates) {
-    const { password, ...profile } = updates || {}
+    const { password, ...rawProfile } = updates || {}
+    const profile = { ...rawProfile }
+    if ('chantier' in profile) {
+      profile.chantier = profile.chantier?.trim() || null
+    }
     if (password) {
       const { error: pwError } = await supabase
         .rpc('set_app_user_password', { p_user_id: id, p_new_password: password })
       if (pwError) throw pwError
     }
     if (profile && Object.keys(profile).length > 0) {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('users')
         .update(profile)
         .eq('id', id)
         .select(USER_COLUMNS)
         .single()
+      if (error && isMissingChantierColumnError(error) && !profile.chantier) {
+        const { chantier: _ignored, ...restProfile } = profile
+        if (Object.keys(restProfile).length > 0) {
+          ;({ data, error } = await supabase
+            .from('users')
+            .update(restProfile)
+            .eq('id', id)
+            .select(USER_COLUMNS_BASE)
+            .single())
+        } else {
+          return null
+        }
+      }
       if (error) throw error
       return data
     }
@@ -869,11 +935,18 @@ export const usersApi = {
   },
 
   async get(id) {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('users')
       .select(USER_COLUMNS)
       .eq('id', id)
       .single()
+    if (error && isMissingChantierColumnError(error)) {
+      ;({ data, error } = await supabase
+        .from('users')
+        .select(USER_COLUMNS_BASE)
+        .eq('id', id)
+        .single())
+    }
     if (error) throw error
     return data
   },
@@ -1815,6 +1888,20 @@ export const tachographApi = {
       .from('tacho_demands')
       .update({ status, updated_at: new Date().toISOString() })
       .eq('id', id)
+    if (error) throw error
+    notifyTachoAlertsChanged()
+  },
+
+  async bulkSetDemandStatus(ids, status) {
+    if (!['open', 'done', 'closed'].includes(status)) {
+      throw new Error(`Unknown demand status: ${status}`)
+    }
+    const cleanIds = (ids || []).map((id) => Number(id)).filter((id) => Number.isFinite(id))
+    if (!cleanIds.length) return
+    const { error } = await supabase
+      .from('tacho_demands')
+      .update({ status, updated_at: new Date().toISOString() })
+      .in('id', cleanIds)
     if (error) throw error
     notifyTachoAlertsChanged()
   },

@@ -7,15 +7,23 @@ export function useDropdownPosition(open, anchorRef, preferredMaxHeight = 250) {
     const el = anchorRef.current
     if (!el) return
     const rect = el.getBoundingClientRect()
-    const spaceBelow = window.innerHeight - rect.bottom - 12
-    const spaceAbove = rect.top - 12
-    const placeAbove = spaceBelow < 180 && spaceAbove > spaceBelow
-    const maxHeight = Math.max(120, Math.min(preferredMaxHeight, placeAbove ? spaceAbove : spaceBelow))
+    const vv = window.visualViewport
+    const vpTop = vv ? vv.offsetTop : 0
+    const vpLeft = vv ? vv.offsetLeft : 0
+    const vpHeight = vv ? vv.height : window.innerHeight
+    const vpWidth = vv ? vv.width : window.innerWidth
+
+    const spaceBelow = vpTop + vpHeight - rect.bottom - 10
+    const spaceAbove = rect.top - vpTop - 10
+    const placeAbove = spaceBelow < 160 && spaceAbove > spaceBelow
+    const maxHeight = Math.max(110, Math.min(preferredMaxHeight, placeAbove ? spaceAbove : spaceBelow))
+    const left = Math.max(vpLeft + 8, Math.min(rect.left, vpLeft + vpWidth - rect.width - 8))
+    const width = Math.min(rect.width, vpWidth - 16)
 
     setStyle({
       position: 'fixed',
-      left: rect.left,
-      width: rect.width,
+      left,
+      width,
       maxHeight,
       zIndex: 70,
       ...(placeAbove
@@ -34,11 +42,16 @@ export function useDropdownPosition(open, anchorRef, preferredMaxHeight = 250) {
 
   useEffect(() => {
     if (!open) return
+    const vv = window.visualViewport
     window.addEventListener('scroll', update, true)
     window.addEventListener('resize', update)
+    vv?.addEventListener('resize', update)
+    vv?.addEventListener('scroll', update)
     return () => {
       window.removeEventListener('scroll', update, true)
       window.removeEventListener('resize', update)
+      vv?.removeEventListener('resize', update)
+      vv?.removeEventListener('scroll', update)
     }
   }, [open, update])
 

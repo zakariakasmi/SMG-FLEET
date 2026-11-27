@@ -173,7 +173,7 @@ export default function ArticleCombobox({
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          className={`w-full rounded-md border bg-background px-3.5 py-2.5 pr-14 text-[15px] text-foreground shadow-sm transition-all placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-60 ${
+          className={`w-full min-w-0 rounded-md border bg-background px-3.5 py-2.5 pr-14 text-[16px] sm:text-[15px] text-foreground shadow-sm transition-all placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-60 ${
             hasError
               ? 'border-destructive focus:border-destructive focus:ring-destructive/30'
               : 'border-border focus:border-ring focus:ring-ring/40'
@@ -183,6 +183,7 @@ export default function ArticleCombobox({
         {value && !creating && (
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               onChange?.('')
               setIsTyping(false)
@@ -190,7 +191,7 @@ export default function ArticleCombobox({
               setHighlightIndex(-1)
               inputRef.current?.focus()
             }}
-            className="absolute right-8 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+            className="absolute right-8 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
             aria-label="Clear"
           >
             <XClose className="h-4 w-4" />
@@ -200,11 +201,12 @@ export default function ArticleCombobox({
         <button
           type="button"
           tabIndex={-1}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             setOpen((v) => !v)
             inputRef.current?.focus()
           }}
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
           aria-hidden="true"
         >
           {creating ? (
@@ -221,7 +223,7 @@ export default function ArticleCombobox({
           <div
             ref={menuRef}
             style={menuStyle}
-            className="overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+            className="overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
           >
             {filteredOptions.map((opt, idx) => {
               const isSelected = String(opt.id) === String(selectedId)
@@ -230,9 +232,10 @@ export default function ArticleCombobox({
                 <button
                   key={opt.id}
                   type="button"
+                  onMouseDown={(e) => e.preventDefault()}
                   onMouseEnter={() => setHighlightIndex(idx)}
                   onClick={() => handleSelect(opt)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                  className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors ${
                     isHighlighted
                       ? 'bg-accent text-accent-foreground'
                       : 'hover:bg-accent/70 hover:text-accent-foreground'

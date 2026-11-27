@@ -11,18 +11,47 @@ export const formatVehicleLabel = (v) => {
   return v.registration_plate || v.code || ''
 }
 
+const compactVehicleText = (value) =>
+  String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s\-_/·.]+/g, '')
+
 export const rankVehicleMatch = (v, lower) => {
   if (!lower) return 0
   const code = String(v.code || '').trim().toLowerCase()
   const plate = String(v.registration_plate || '').trim().toLowerCase()
   const ww = String(v.ww_plate || '').trim().toLowerCase()
   const combined = formatVehicleLabel(v).trim().toLowerCase()
+  const compactQuery = compactVehicleText(lower)
 
   if (code === lower || plate === lower || ww === lower || combined === lower) return 0
   if (code.startsWith(lower)) return 1
   if (plate.startsWith(lower) || ww.startsWith(lower)) return 2
   if (code.includes(lower)) return 3
   if (plate.includes(lower) || ww.includes(lower) || combined.includes(lower)) return 4
+
+  if (compactQuery) {
+    const compactCode = compactVehicleText(code)
+    const compactPlate = compactVehicleText(plate)
+    const compactWw = compactVehicleText(ww)
+    if (compactCode.startsWith(compactQuery)) return 5
+    if (compactPlate.startsWith(compactQuery) || compactWw.startsWith(compactQuery)) return 6
+    if (
+      compactCode.includes(compactQuery) ||
+      compactPlate.includes(compactQuery) ||
+      compactWw.includes(compactQuery)
+    ) {
+      return 7
+    }
+  }
+
+  const tokens = lower.split(/\s+/).filter(Boolean)
+  if (tokens.length > 1) {
+    const searchable = `${code} ${plate} ${ww}`
+    if (tokens.every((tok) => searchable.includes(tok))) return 8
+  }
+
   return -1
 }
 
@@ -167,7 +196,7 @@ export default function VehicleCombobox({
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          className={`w-full rounded-md border bg-background py-2.5 pl-9 pr-14 text-[15px] text-foreground shadow-sm transition-all placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 ${
+          className={`w-full min-w-0 rounded-md border bg-background py-2.5 pl-9 pr-14 text-[16px] sm:text-[15px] text-foreground shadow-sm transition-all placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 ${
             hasError
               ? 'border-destructive focus:border-destructive focus:ring-destructive/30'
               : 'border-border focus:border-ring focus:ring-ring/40'
@@ -177,6 +206,7 @@ export default function VehicleCombobox({
         {value && (
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               onChange?.('')
               setIsTyping(false)
@@ -184,7 +214,7 @@ export default function VehicleCombobox({
               setHighlightIndex(-1)
               inputRef.current?.focus()
             }}
-            className="absolute right-8 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+            className="absolute right-8 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
             aria-label="Clear"
           >
             <XClose className="h-4 w-4" />
@@ -194,11 +224,12 @@ export default function VehicleCombobox({
         <button
           type="button"
           tabIndex={-1}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             setOpen((v) => !v)
             inputRef.current?.focus()
           }}
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
           aria-hidden="true"
         >
           <ChevronDown className="h-4 w-4" />
@@ -211,7 +242,7 @@ export default function VehicleCombobox({
           <div
             ref={menuRef}
             style={menuStyle}
-            className="overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+            className="overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
           >
             {filtered.length === 0 ? (
               <div className="px-3 py-2.5 text-sm text-muted-foreground">{emptyText}</div>
@@ -223,9 +254,10 @@ export default function VehicleCombobox({
                   <button
                     key={v.id}
                     type="button"
+                    onMouseDown={(e) => e.preventDefault()}
                     onMouseEnter={() => setHighlightIndex(idx)}
                     onClick={() => handleSelect(v)}
-                    className={`flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                    className={`flex min-h-[40px] w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors ${
                       isHighlighted
                         ? 'bg-accent text-accent-foreground'
                         : 'hover:bg-accent/70 hover:text-accent-foreground'

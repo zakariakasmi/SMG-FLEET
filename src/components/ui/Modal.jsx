@@ -51,16 +51,16 @@ export default function Modal({
       />
 
       {/* Modal */}
-      <div className="flex min-h-full items-center justify-center p-4">
+      <div className="flex min-h-full items-center justify-center p-3 sm:p-4">
         <div
-          className={`relative w-full min-w-0 ${sizes[size]} transform rounded-lg border border-border bg-card p-0 text-card-foreground shadow-lg transition-all ${
-            scrollable ? 'flex max-h-[calc(100vh-2.5rem)] flex-col overflow-hidden' : ''
+          className={`relative w-full min-w-0 max-w-full ${sizes[size]} transform overflow-x-hidden rounded-lg border border-border bg-card p-0 text-card-foreground shadow-lg transition-all ${
+            scrollable ? 'flex max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2.5rem)] flex-col overflow-hidden' : ''
           }`}
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
           {!hideHeader && (
-            <div className={headerCls || 'flex items-start justify-between px-6 pt-5 pb-1'}>
+            <div className={headerCls || 'flex items-start justify-between px-4 pt-4 pb-1 sm:px-6 sm:pt-5'}>
               <div className="min-w-0">
                 <h3 className="text-[17px] font-semibold leading-snug text-foreground">
                   {title}
@@ -85,14 +85,14 @@ export default function Modal({
           <div
             className={`${
               scrollable ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain' : ''
-            } ${bodyCls || 'p-6 text-muted-foreground'}`}
+            } ${bodyCls || 'p-4 sm:p-6 text-muted-foreground'}`}
           >
             {children}
           </div>
 
           {/* Footer */}
           {footer && (
-            <div className={footerCls || 'flex items-center justify-end gap-3 px-6 py-5'}>
+            <div className={footerCls || 'flex flex-wrap items-center justify-end gap-2 sm:gap-3 px-4 py-4 sm:px-6 sm:py-5'}>
               {footer}
             </div>
           )}

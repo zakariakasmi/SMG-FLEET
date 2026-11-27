@@ -37,8 +37,9 @@ html.dark { color-scheme: dark; }
   }
 
   /* Fixed-shell SPA: the viewport is the app; only <main> scrolls. */
-  html, body {
+  html, body, #root {
     height: 100%;
+    width: 100%;
     overflow: hidden;
   }
 
@@ -112,6 +113,35 @@ textarea:focus {
 }
 [data-slot='input']:focus {
   border-color: hsl(var(--ring)) !important;
+}
+
+/* Native date inputs: keep full-width alignment, height, and dark-mode icon contrast across mobile & desktop */
+input[type='date'] {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+}
+input[type='date']::-webkit-datetime-edit {
+  padding: 0;
+}
+input[type='date']::-webkit-date-and-time-value {
+  text-align: left;
+}
+.dark input[type='date'] {
+  color-scheme: dark;
+}
+
+/* Subtle utility for horizontally scrollable mobile segmented bars */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @media print {

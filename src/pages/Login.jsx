@@ -46,7 +46,7 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 relative overflow-y-auto overflow-x-hidden bg-background text-foreground">
+    <div className="min-h-dvh flex items-center justify-center px-4 py-6 relative overflow-y-auto overflow-x-hidden bg-background text-foreground">
       <div
         className="absolute inset-0 pointer-events-none"
         style={{

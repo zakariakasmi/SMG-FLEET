@@ -16,6 +16,7 @@ export default function VehicleMultiPicker({
   selectedCountText = '',
   addAllMatchingLabel,
   noMatchesText = '',
+  doneLabel = '',
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -74,7 +75,6 @@ export default function VehicleMultiPicker({
 
   const handleToggle = (vehicle) => {
     onToggleVehicle?.(vehicle)
-    inputRef.current?.focus()
   }
 
   const handleKeyDown = (e) => {
@@ -117,12 +117,19 @@ export default function VehicleMultiPicker({
     }
   }
 
+  const showAddAll = Boolean(
+    trimmed && unselectedFiltered.length > 1 && onSelectMany && addAllMatchingLabel
+  )
+
   return (
-    <div className="w-full" ref={wrapperRef}>
-      <div className="relative" ref={anchorRef}>
+    <div className="w-full min-w-0" ref={wrapperRef}>
+      <div
+        ref={anchorRef}
+        className="flex min-h-[44px] w-full min-w-0 items-center gap-2 rounded-md border border-border bg-background px-3 shadow-sm transition-all focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40"
+      >
         <SearchSm
           {...SF}
-          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+          className="h-4 w-4 shrink-0 text-muted-foreground"
         />
         <input
           ref={inputRef}
@@ -141,23 +148,24 @@ export default function VehicleMultiPicker({
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          className="w-full rounded-md border border-border bg-background py-2 pl-9 pr-32 text-[14px] text-foreground shadow-sm transition-all placeholder:text-muted-foreground/60 focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/40"
+          className="min-w-0 flex-1 border-0 bg-transparent py-2 text-[16px] sm:text-[14px] text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-0"
         />
 
-        <div className="absolute right-2.5 top-1/2 flex -translate-y-1/2 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           {selectedCountText && (
-            <span className="text-xs font-medium tabular-nums text-muted-foreground whitespace-nowrap">
+            <span className="whitespace-nowrap text-xs font-medium tabular-nums text-muted-foreground">
               {selectedCountText}
             </span>
           )}
           {query && (
             <button
               type="button"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 setQuery('')
                 inputRef.current?.focus()
               }}
-              className="rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+              className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
               aria-label="Clear"
             >
               <XClose className="h-3.5 w-3.5" />
@@ -166,11 +174,12 @@ export default function VehicleMultiPicker({
           <button
             type="button"
             tabIndex={-1}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               setOpen((v) => !v)
               inputRef.current?.focus()
             }}
-            className="text-muted-foreground transition-colors hover:text-foreground"
+            className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
             aria-hidden="true"
           >
             <ChevronDown className="h-4 w-4" />
@@ -186,7 +195,7 @@ export default function VehicleMultiPicker({
             style={menuStyle}
             className="flex flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg"
           >
-            <div className="overflow-y-auto p-1">
+            <div className="overflow-y-auto overscroll-contain p-1">
               {filtered.length === 0 ? (
                 <div className="px-3 py-2.5 text-sm text-muted-foreground">{noMatchesText}</div>
               ) : (
@@ -197,9 +206,10 @@ export default function VehicleMultiPicker({
                     <button
                       key={v.id}
                       type="button"
+                      onMouseDown={(e) => e.preventDefault()}
                       onMouseEnter={() => setHighlightIndex(idx)}
                       onClick={() => handleToggle(v)}
-                      className={`flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                      className={`flex min-h-[42px] w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors ${
                         isHighlighted
                           ? 'bg-accent text-accent-foreground'
                           : isSelected
@@ -232,19 +242,33 @@ export default function VehicleMultiPicker({
               )}
             </div>
 
-            {trimmed && unselectedFiltered.length > 1 && onSelectMany && addAllMatchingLabel && (
-              <div className="border-t border-border bg-muted/30 p-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectMany(unselectedFiltered)
-                    setQuery('')
-                    inputRef.current?.focus()
-                  }}
-                  className="w-full rounded-md px-3 py-1.5 text-left text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
-                >
-                  {addAllMatchingLabel(unselectedFiltered.length)}
-                </button>
+            {(showAddAll || doneLabel) && (
+              <div className="flex items-center justify-between gap-2 border-t border-border bg-muted/30 p-1">
+                {showAddAll ? (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      onSelectMany(unselectedFiltered)
+                      setQuery('')
+                    }}
+                    className="rounded-md px-3 py-1.5 text-left text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
+                  >
+                    {addAllMatchingLabel(unselectedFiltered.length)}
+                  </button>
+                ) : (
+                  <span />
+                )}
+                {doneLabel && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setOpen(false)}
+                    className="rounded-md px-3 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    {doneLabel}
+                  </button>
+                )}
               </div>
             )}
           </div>,

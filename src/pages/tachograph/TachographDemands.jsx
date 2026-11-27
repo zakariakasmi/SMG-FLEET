@@ -12,6 +12,8 @@ import {
   CheckCircle,
   Truck01,
   AlertTriangle,
+  Archive,
+  XClose,
 } from '@untitledui/icons'
 import { tachographApi, vehiclesApi } from '../../services/api'
 import { useToast } from '../../context/ToastContext'
@@ -19,7 +21,7 @@ import { useAuth } from '../../context/AuthContext'
 import { formatDate } from '../../utils/formatters'
 import { downloadFile, generateExportFilename } from '../../utils/parsers'
 import { generateDemandPdf } from '../../utils/tachographDemandPdf'
-import { todayISO } from '../../utils/tachograph'
+import { daysUntil, todayISO } from '../../utils/tachograph'
 import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
 import Select from '../../components/ui/Select'
@@ -28,6 +30,8 @@ import KpiCard from '../../components/ui/KpiCard'
 import Table from '../../components/ui/Table'
 import Modal, { ConfirmModal } from '../../components/ui/Modal'
 import { PageSpinner } from '../../components/ui/Spinner'
+import VehicleCombobox, { formatVehicleLabel, rankVehicleMatch } from '../../components/tachograph/VehicleCombobox'
+import VehicleMultiPicker from '../../components/tachograph/VehicleMultiPicker'
 
 const SF = { strokeWidth: 1.75, fill: 'none' }
 
@@ -49,6 +53,23 @@ const STATUS_CLASSES = {
 const demandStatus = (row) =>
   row?.operation_id && row?.status !== 'closed' ? 'closed' : row?.status || 'open'
 
+const demandAgeDays = (requestedOn) => {
+  const diff = daysUntil(requestedOn)
+  return diff == null ? null : -diff
+}
+
+const matchesPeriod = (row, period) => {
+  if (!period) return true
+  const age = demandAgeDays(row?.requested_on)
+  if (age == null) return false
+  if (period === 'today') return age <= 0
+  if (period === '7d') return age <= 7
+  if (period === '30d') return age <= 30
+  if (period === 'older7d') return age > 7
+  if (period === 'older30d') return age > 30
+  return true
+}
+
 // Toast shown once a status change lands.
 const STATUS_TOAST_KEYS = {
   done: 'tachograph.demandMarkedDone',
@@ -62,16 +83,20 @@ const KIND_KEYS = {
   visite_periodique: 'tachograph.demandKindPeriodic',
 }
 
-const emptyItem = (vehicleId = '', vehiclePlate = '') => ({
-  kind: 'reparation',
-  vehicle_id: vehicleId ? String(vehicleId) : '',
-  vehicle_query: vehiclePlate,
+let nextDemandItemId = 1
+const uid = () => `di-${nextDemandItemId++}`
+
+const emptyItem = (kind = 'reparation', vehicle = null) => ({
+  id: uid(),
+  kind: kind || 'reparation',
+  vehicle_id: vehicle?.id != null ? String(vehicle.id) : '',
+  vehicle_query: vehicle ? formatVehicleLabel(vehicle) : '',
 })
 
-const emptyForm = () => ({
+const emptyForm = (currentUser = null) => ({
   requested_on: todayISO(),
-  requested_by: '',
-  chantier: '',
+  requested_by: (currentUser?.display_name || currentUser?.username || currentUser?.email || '').trim(),
+  chantier: (currentUser?.chantier || '').trim(),
   notes: '',
   items: [emptyItem()],
 })
@@ -121,12 +146,17 @@ export default function TachographDemands() {
   const [error, setError] = useState(false)
   const [retryKey, setRetryKey] = useState(0)
 
+  const [queue, setQueue] = useState('new')
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
+  const [period, setPeriod] = useState('')
+  const [chantierFilter, setChantierFilter] = useState('')
+  const [selectedIds, setSelectedIds] = useState(() => new Set())
 
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState(null)
-  const [form, setForm] = useState(emptyForm())
+  const [form, setForm] = useState(() => emptyForm(user))
+  const [batchKind, setBatchKind] = useState('reparation')
   const [saving, setSaving] = useState(false)
 
   const [viewing, setViewing] = useState(null)
@@ -163,7 +193,10 @@ export default function TachographDemands() {
     if (!demandParam || loading) return
 
     const match = rows.find((r) => String(r.id) === String(demandParam))
-    if (match) setViewing(match)
+    if (match) {
+      setQueue(demandStatus(match) === 'open' ? 'new' : 'old')
+      setViewing(match)
+    }
 
     const next = new URLSearchParams(searchParams)
     next.delete('missing')
@@ -187,26 +220,39 @@ export default function TachographDemands() {
 
   const chantierOptions = useMemo(
     () =>
-      [...new Set(rows.map((r) => (r.chantier || '').trim()).filter(Boolean))]
+      [
+        ...new Set(
+          [
+            ...rows.map((r) => (r.chantier || '').trim()),
+            (user?.chantier || '').trim(),
+          ].filter(Boolean)
+        ),
+      ]
         .sort((a, b) => a.localeCompare(b))
         .map((c) => ({ value: c, label: c })),
-    [rows]
+    [rows, user?.chantier]
   )
 
   const statusCounts = useMemo(() => {
-    const counts = { total: 0, open: 0, done: 0, closed: 0 }
+    const counts = { total: 0, open: 0, done: 0, closed: 0, old: 0, recentNew: 0, missingOpOld: 0 }
     for (const row of rows) {
       counts.total += 1
       const s = demandStatus(row)
       if (counts[s] != null) counts[s] += 1
+      if (s === 'open') {
+        const age = demandAgeDays(row.requested_on)
+        if (age != null && age <= 7) counts.recentNew += 1
+      } else {
+        counts.old += 1
+        if (!row.operation_id) counts.missingOpOld += 1
+      }
     }
     return counts
   }, [rows])
 
-  const filtered = useMemo(() => {
-    const term = search.trim().toLowerCase()
-    return rows.filter((row) => {
-      if (status && demandStatus(row) !== status) return false
+  const matchesSearchAndSite = useCallback(
+    (row, term, site) => {
+      if (site && (row.chantier || '').trim() !== site) return false
       if (!term) return true
       const haystack = [
         row.reference,
@@ -223,17 +269,59 @@ export default function TachographDemands() {
         .join(' ')
         .toLowerCase()
       return haystack.includes(term)
+    },
+    [kindLabel]
+  )
+
+  const newPeriodCounts = useMemo(() => {
+    const openRows = rows.filter((r) => demandStatus(r) === 'open')
+    return {
+      all: openRows.length,
+      today: openRows.filter((r) => matchesPeriod(r, 'today')).length,
+      '7d': openRows.filter((r) => matchesPeriod(r, '7d')).length,
+      '30d': openRows.filter((r) => matchesPeriod(r, '30d')).length,
+      older7d: openRows.filter((r) => matchesPeriod(r, 'older7d')).length,
+    }
+  }, [rows])
+
+  const filtered = useMemo(() => {
+    const term = search.trim().toLowerCase()
+    return rows.filter((row) => {
+      const s = demandStatus(row)
+      if (queue === 'new' && s !== 'open') return false
+      if (queue === 'old' && s === 'open') return false
+      if (queue !== 'new' && status === 'missing_op') {
+        if (row.operation_id) return false
+      } else if (queue !== 'new' && status && s !== status) {
+        return false
+      }
+      if (!matchesPeriod(row, period)) return false
+      return matchesSearchAndSite(row, term, chantierFilter)
     })
-  }, [rows, search, status, kindLabel])
+  }, [rows, queue, status, period, search, chantierFilter, matchesSearchAndSite])
+
+  const oldSearchMatches = useMemo(() => {
+    if (queue !== 'new') return 0
+    const term = search.trim().toLowerCase()
+    if (!term && !chantierFilter) return 0
+    return rows.filter(
+      (row) => demandStatus(row) !== 'open' && matchesSearchAndSite(row, term, chantierFilter)
+    ).length
+  }, [queue, rows, search, chantierFilter, matchesSearchAndSite])
+
+  const switchQueue = (nextQueue, nextStatus = '') => {
+    setQueue(nextQueue)
+    setStatus(nextStatus)
+    setPeriod('')
+    setSelectedIds(new Set())
+  }
 
   const matchVehicle = useCallback(
     (value) => {
       const term = String(value || '').trim().toLowerCase()
       if (!term) return null
       return (
-        vehicles.find((v) => String(v.registration_plate || '').trim().toLowerCase() === term) ||
-        vehicles.find((v) => String(v.ww_plate || '').trim().toLowerCase() === term) ||
-        vehicles.find((v) => String(v.code || '').trim().toLowerCase() === term) ||
+        vehicles.find((v) => rankVehicleMatch(v, term) === 0) ||
         null
       )
     },
@@ -252,10 +340,51 @@ export default function TachographDemands() {
     updateItem(index, { vehicle_query: value, vehicle_id: match ? String(match.id) : '' })
   }
 
+  const selectItemVehicle = (index, vehicle) => {
+    updateItem(index, {
+      vehicle_id: String(vehicle.id),
+      vehicle_query: formatVehicleLabel(vehicle),
+    })
+  }
+
+  const toggleDemandVehicle = (vehicle) => {
+    const targetId = String(vehicle.id)
+    setForm((prev) => {
+      const exists = prev.items.some((item) => String(item.vehicle_id) === targetId)
+      if (exists) {
+        const remaining = prev.items.filter((item) => String(item.vehicle_id) !== targetId)
+        return {
+          ...prev,
+          items: remaining.length ? remaining : [emptyItem(batchKind)],
+        }
+      }
+      const populated = prev.items.filter((item) => item.vehicle_id || item.vehicle_query.trim())
+      return {
+        ...prev,
+        items: [...populated, emptyItem(batchKind, vehicle)],
+      }
+    })
+  }
+
+  const addManyDemandVehicles = (vehiclesToAdd) => {
+    if (!vehiclesToAdd?.length) return
+    setForm((prev) => {
+      const populated = prev.items.filter((item) => item.vehicle_id || item.vehicle_query.trim())
+      const existingIds = new Set(populated.map((item) => String(item.vehicle_id)))
+      const additions = vehiclesToAdd
+        .filter((v) => !existingIds.has(String(v.id)))
+        .map((v) => emptyItem(batchKind, v))
+      return {
+        ...prev,
+        items: [...populated, ...additions],
+      }
+    })
+  }
+
   const addItem = () =>
     setForm((prev) => ({
       ...prev,
-      items: [...prev.items, emptyItem()],
+      items: [...prev.items, emptyItem(batchKind)],
     }))
 
   const removeItem = (index) =>
@@ -266,13 +395,15 @@ export default function TachographDemands() {
 
   const openCreate = useCallback(() => {
     setEditing(null)
-    setForm(emptyForm())
+    setBatchKind('reparation')
+    setForm(emptyForm(user))
     setModalOpen(true)
-  }, [])
+  }, [user])
 
   const openEdit = (demand) => {
     const items = [...(demand.items || [])].sort((a, b) => (a.id || 0) - (b.id || 0))
     setEditing(demand)
+    setBatchKind(items[0]?.kind || 'reparation')
     setForm({
       requested_on: demand.requested_on || todayISO(),
       requested_by: demand.requested_by || '',
@@ -280,9 +411,10 @@ export default function TachographDemands() {
       notes: demand.notes || '',
       items: items.length
         ? items.map((item) => ({
+            id: uid(),
             kind: item.kind || 'reparation',
             vehicle_id: item.vehicle_id ? String(item.vehicle_id) : '',
-            vehicle_query: item.vehicle?.registration_plate || '',
+            vehicle_query: item.vehicle ? formatVehicleLabel(item.vehicle) : '',
           }))
         : [emptyItem()],
     })
@@ -293,7 +425,8 @@ export default function TachographDemands() {
     if (saving) return
     setModalOpen(false)
     setEditing(null)
-    setForm(emptyForm())
+    setBatchKind('reparation')
+    setForm(emptyForm(user))
   }
 
   const handleSave = async () => {
@@ -332,7 +465,7 @@ export default function TachographDemands() {
       showToast(t('tachograph.demandSaved'), 'success')
       setModalOpen(false)
       setEditing(null)
-      setForm(emptyForm())
+      setForm(emptyForm(user))
       load()
     } catch (e) {
       console.error('Error saving tachograph demand:', e)
@@ -381,9 +514,64 @@ export default function TachographDemands() {
       const next = { ...demand, status: nextStatus }
       setRows((prev) => prev.map((row) => (row.id === demand.id ? next : row)))
       setViewing((prev) => (prev && prev.id === demand.id ? next : prev))
+      setSelectedIds((prev) => {
+        if (!prev.has(demand.id)) return prev
+        const copy = new Set(prev)
+        copy.delete(demand.id)
+        return copy
+      })
       showToast(t(STATUS_TOAST_KEYS[nextStatus] || 'tachograph.demandSaveFailed'), 'success')
     } catch (e) {
       console.error('Error updating the demand status:', e)
+      showToast(t('tachograph.demandSaveFailed'), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const bulkDoneIds = useMemo(
+    () =>
+      rows
+        .filter(
+          (r) =>
+            selectedIds.has(r.id) && demandStatus(r) === 'open' && canMarkDoneRow(r)
+        )
+        .map((r) => r.id),
+    [rows, selectedIds]
+  )
+
+  const bulkClosedIds = useMemo(
+    () =>
+      rows
+        .filter(
+          (r) =>
+            selectedIds.has(r.id) && demandStatus(r) === 'done' && canMarkClosedRow(r)
+        )
+        .map((r) => r.id),
+    [rows, selectedIds]
+  )
+
+  const handleBulkStatus = async (ids, nextStatus) => {
+    if (!ids.length) return
+    setBusy(true)
+    try {
+      await tachographApi.bulkSetDemandStatus(ids, nextStatus)
+      const idSet = new Set(ids)
+      setRows((prev) =>
+        prev.map((row) => (idSet.has(row.id) ? { ...row, status: nextStatus } : row))
+      )
+      setSelectedIds(new Set())
+      showToast(
+        t(
+          nextStatus === 'done'
+            ? 'tachograph.demandBulkMarkedDone'
+            : 'tachograph.demandBulkMarkedClosed',
+          { count: ids.length }
+        ),
+        'success'
+      )
+    } catch (e) {
+      console.error('Error updating demands status:', e)
       showToast(t('tachograph.demandSaveFailed'), 'error')
     } finally {
       setBusy(false)
@@ -430,9 +618,32 @@ export default function TachographDemands() {
       key: 'requested_on',
       label: t('tachograph.demandRequestedOn'),
       sortable: true,
-      render: (row) => (
-        <span className="whitespace-nowrap">{formatDate(row.requested_on)}</span>
-      ),
+      render: (row) => {
+        const age = demandAgeDays(row.requested_on)
+        const s = demandStatus(row)
+        let ageLabel = null
+        if (age != null) {
+          if (age <= 0) ageLabel = t('tachograph.demandAgeToday')
+          else if (age === 1) ageLabel = t('tachograph.demandAgeYesterday')
+          else ageLabel = t('tachograph.demandAgeDaysAgo', { count: age })
+        }
+        const ageCls =
+          s === 'open' && age != null && age <= 7
+            ? 'text-brand font-medium'
+            : s === 'open' && age != null && age > 7
+              ? 'text-warning font-medium'
+              : 'text-muted-foreground'
+        return (
+          <div>
+            <span className="whitespace-nowrap tabular-nums text-foreground">
+              {formatDate(row.requested_on)}
+            </span>
+            {ageLabel && (
+              <p className={`text-[11px] leading-tight tabular-nums ${ageCls}`}>{ageLabel}</p>
+            )}
+          </div>
+        )
+      },
     },
     {
       key: 'vehicle',
@@ -504,20 +715,57 @@ export default function TachographDemands() {
     {
       key: 'actions',
       label: '',
-      render: (row) => (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            handlePrint(row)
-          }}
-          className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          aria-label={t('tachograph.demandPrint')}
-          title={t('tachograph.demandPrint')}
-        >
-          <Printer {...SF} className="h-4 w-4" />
-        </button>
-      ),
+      render: (row) => {
+        const s = demandStatus(row)
+        const showDoneBtn = s === 'open' && canMarkDoneRow(row)
+        const showClosedBtn = s === 'done' && canMarkClosedRow(row)
+        return (
+          <div className="flex items-center justify-end gap-1">
+            {showDoneBtn && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  changeStatus(row, 'done')
+                }}
+                className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary disabled:opacity-40"
+                aria-label={t('tachograph.demandMarkDone')}
+                title={t('tachograph.demandMarkDone')}
+              >
+                <CheckCircle {...SF} className="h-4 w-4" />
+              </button>
+            )}
+            {showClosedBtn && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  changeStatus(row, 'closed')
+                }}
+                className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-success/10 hover:text-success disabled:opacity-40"
+                aria-label={t('tachograph.demandMarkClosed')}
+                title={t('tachograph.demandMarkClosed')}
+              >
+                <CheckCircle {...SF} className="h-4 w-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                handlePrint(row)
+              }}
+              className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              aria-label={t('tachograph.demandPrint')}
+              title={t('tachograph.demandPrint')}
+            >
+              <Printer {...SF} className="h-4 w-4" />
+            </button>
+          </div>
+        )
+      },
     },
   ]
 
@@ -664,106 +912,376 @@ export default function TachographDemands() {
         )}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard
-          title={t('tachograph.demandKpiTotal')}
-          value={statusCounts.total}
-          icon={FileCheck01}
-          iconClassName="bg-primary/10 text-primary"
-        />
-        <KpiCard
-          title={t('tachograph.demandKpiOpen')}
-          value={statusCounts.open}
-          icon={Clock}
-          iconClassName="bg-warning/10 text-warning"
-        />
-        <KpiCard
-          title={t('tachograph.demandKpiDone')}
-          value={statusCounts.done}
-          icon={CheckCircle}
-          iconClassName="bg-primary/10 text-primary"
-        />
-        <KpiCard
-          title={t('tachograph.demandKpiClosed')}
-          value={statusCounts.closed}
-          icon={CheckCircle}
-          iconClassName="bg-success/10 text-success"
-        />
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <button
+          type="button"
+          onClick={() => switchQueue('new')}
+          className="w-full rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <KpiCard
+            title={t('tachograph.demandKpiOpen')}
+            value={statusCounts.open}
+            icon={Clock}
+            iconClassName="bg-warning/10 text-warning"
+            className={queue === 'new' ? 'border-brand/50' : 'hover:border-border/80'}
+          />
+        </button>
+        <button
+          type="button"
+          onClick={() => switchQueue('old', 'done')}
+          className="w-full rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <KpiCard
+            title={t('tachograph.demandKpiDone')}
+            value={statusCounts.done}
+            icon={CheckCircle}
+            iconClassName="bg-primary/10 text-primary"
+            className={queue === 'old' && status === 'done' ? 'border-brand/50' : 'hover:border-border/80'}
+          />
+        </button>
+        <button
+          type="button"
+          onClick={() => switchQueue('old', 'closed')}
+          className="w-full rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <KpiCard
+            title={t('tachograph.demandKpiClosed')}
+            value={statusCounts.closed}
+            icon={CheckCircle}
+            iconClassName="bg-success/10 text-success"
+            className={queue === 'old' && status === 'closed' ? 'border-brand/50' : 'hover:border-border/80'}
+          />
+        </button>
+        <button
+          type="button"
+          onClick={() => switchQueue('all')}
+          className="w-full rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <KpiCard
+            title={t('tachograph.demandKpiTotal')}
+            value={statusCounts.total}
+            icon={FileCheck01}
+            iconClassName="bg-primary/10 text-primary"
+            className={queue === 'all' ? 'border-brand/50' : 'hover:border-border/80'}
+          />
+        </button>
       </div>
 
-      <Card padding={false} className="p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <Card padding={false} className="min-w-0 space-y-3 p-3.5 sm:p-4">
+        {/* Primary separation: New incoming queue vs Old processed/completed archive */}
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
           <div
-            className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5"
-            role="group"
+            className="flex max-w-full overflow-x-auto no-scrollbar sm:inline-flex items-center gap-1 rounded-lg border border-border bg-muted/40 p-1"
+            role="tablist"
             aria-label={t('tachograph.demandStatusLabel')}
           >
             {[
-              { value: '', label: t('tachograph.demandFilterAll'), count: statusCounts.total },
-              { value: 'open', label: t('tachograph.demandStatusOpen'), count: statusCounts.open },
-              { value: 'done', label: t('tachograph.demandStatusDone'), count: statusCounts.done },
               {
-                value: 'closed',
-                label: t('tachograph.demandStatusClosed'),
-                count: statusCounts.closed,
+                id: 'new',
+                label: t('tachograph.demandQueueNew'),
+                count: statusCounts.open,
+                icon: Clock,
               },
-            ].map((option) => {
-              const active = status === option.value
+              {
+                id: 'old',
+                label: t('tachograph.demandQueueOld'),
+                count: statusCounts.old,
+                icon: Archive,
+              },
+              {
+                id: 'all',
+                label: t('tachograph.demandQueueAll'),
+                count: statusCounts.total,
+                icon: null,
+              },
+            ].map((tab) => {
+              const active = queue === tab.id
+              const Icon = tab.icon
               return (
                 <button
-                  key={option.value || 'all'}
+                  key={tab.id}
                   type="button"
-                  onClick={() => setStatus(option.value)}
-                  aria-pressed={active}
-                  className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => switchQueue(tab.id)}
+                  className={`flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-3 text-[13px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
                     active
                       ? 'bg-brand text-brand-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
+                      : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
                   }`}
                 >
-                  {option.label}
+                  {Icon && <Icon {...SF} className="h-4 w-4 shrink-0" />}
+                  <span>{tab.label}</span>
                   <span
-                    className={`rounded-full px-1.5 text-[11px] tabular-nums ${
-                      active
-                        ? 'bg-white/20 text-brand-foreground'
-                        : 'bg-muted text-muted-foreground'
+                    className={`tabular-nums text-[12px] ${
+                      active ? 'text-brand-foreground/85' : 'text-muted-foreground'
                     }`}
                   >
-                    {option.count}
+                    {tab.count}
                   </span>
                 </button>
               )
             })}
           </div>
-          <p className="text-[12px] text-muted-foreground">
-            {t('tachograph.demandCount', { count: filtered.length })}
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground tabular-nums">
+            <span>{t('tachograph.demandCount', { count: filtered.length })}</span>
+            {queue === 'new' && statusCounts.recentNew > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-medium text-foreground">
+                  {t('tachograph.demandRecentCount', { count: statusCounts.recentNew })}
+                </span>
+              </>
+            )}
+          </div>
         </div>
 
-        <Input
-          ref={searchInputRef}
-          placeholder={t('tachograph.demandSearchPlaceholder')}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+        {/* Sub-filters: Recency window for New demands, Status breakdown for Old/All */}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {queue === 'new' ? (
+            <div
+              className="flex max-w-full overflow-x-auto no-scrollbar sm:inline-flex sm:flex-wrap items-center gap-0.5 rounded-lg border border-border bg-muted/30 p-0.5"
+              role="group"
+              aria-label={t('tachograph.demandPeriodAll')}
+            >
+              {[
+                { value: '', label: t('tachograph.demandPeriodAll'), count: newPeriodCounts.all },
+                { value: 'today', label: t('tachograph.demandPeriodToday'), count: newPeriodCounts.today },
+                { value: '7d', label: t('tachograph.demandPeriod7d'), count: newPeriodCounts['7d'] },
+                { value: '30d', label: t('tachograph.demandPeriod30d'), count: newPeriodCounts['30d'] },
+                { value: 'older7d', label: t('tachograph.demandPeriodOlder7d'), count: newPeriodCounts.older7d },
+              ].map((opt) => {
+                const active = period === opt.value
+                return (
+                  <button
+                    key={opt.value || 'all-dates'}
+                    type="button"
+                    onClick={() => setPeriod(opt.value)}
+                    aria-pressed={active}
+                    className={`flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                      active
+                        ? 'bg-background text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    <span className="tabular-nums text-[11px] text-muted-foreground">
+                      {opt.count}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          ) : (
+            <div
+              className="flex max-w-full overflow-x-auto no-scrollbar sm:inline-flex sm:flex-wrap items-center gap-0.5 rounded-lg border border-border bg-muted/30 p-0.5"
+              role="group"
+              aria-label={t('tachograph.demandStatusLabel')}
+            >
+              {(queue === 'old'
+                ? [
+                    { value: '', label: t('tachograph.demandFilterAll'), count: statusCounts.old },
+                    { value: 'done', label: t('tachograph.demandStatusDone'), count: statusCounts.done },
+                    { value: 'closed', label: t('tachograph.demandStatusClosed'), count: statusCounts.closed },
+                    ...(statusCounts.missingOpOld > 0
+                      ? [
+                          {
+                            value: 'missing_op',
+                            label: t('tachograph.demandFilterMissingOp'),
+                            count: statusCounts.missingOpOld,
+                          },
+                        ]
+                      : []),
+                  ]
+                : [
+                    { value: '', label: t('tachograph.demandFilterAll'), count: statusCounts.total },
+                    { value: 'open', label: t('tachograph.demandStatusOpen'), count: statusCounts.open },
+                    { value: 'done', label: t('tachograph.demandStatusDone'), count: statusCounts.done },
+                    { value: 'closed', label: t('tachograph.demandStatusClosed'), count: statusCounts.closed },
+                  ]
+              ).map((opt) => {
+                const active = status === opt.value
+                return (
+                  <button
+                    key={opt.value || 'all-status'}
+                    type="button"
+                    onClick={() => setStatus(opt.value)}
+                    aria-pressed={active}
+                    className={`flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                      active
+                        ? 'bg-background text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    <span className="tabular-nums text-[11px] text-muted-foreground">
+                      {opt.count}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="min-w-0 flex-1">
+            <Input
+              ref={searchInputRef}
+              placeholder={t('tachograph.demandSearchPlaceholder')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          {queue !== 'new' && (
+            <div className="w-full sm:w-44">
+              <Select
+                value={period}
+                onChange={(e) => setPeriod(e.target.value)}
+                aria-label={t('tachograph.demandPeriodAll')}
+                showAll
+                allLabel={t('tachograph.demandPeriodAll')}
+                options={[
+                  { value: 'today', label: t('tachograph.demandPeriodToday') },
+                  { value: '7d', label: t('tachograph.demandPeriod7d') },
+                  { value: '30d', label: t('tachograph.demandPeriod30d') },
+                  { value: 'older30d', label: t('tachograph.demandPeriodOlder30d') },
+                ]}
+              />
+            </div>
+          )}
+          {chantierOptions.length > 0 && (
+            <div className="w-full sm:w-48">
+              <Select
+                value={chantierFilter}
+                onChange={(e) => setChantierFilter(e.target.value)}
+                aria-label={t('tachograph.chantier')}
+                showAll
+                allLabel={t('tachograph.demandAllChantiers')}
+                options={chantierOptions}
+              />
+            </div>
+          )}
+        </div>
       </Card>
 
-      <Table
-        columns={columns}
-        data={filtered}
-        emptyMessage={t('tachograph.demandEmpty')}
-        onRowClick={setViewing}
-        getRowActions={getDemandRowActions}
-        getRowCopyText={(row) => row.reference}
-        shortcuts={demandShortcuts}
-      />
+      {selectedIds.size > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2.5">
+          <span className="text-sm font-medium tabular-nums text-foreground">
+            {t('tachograph.demandSelectedCount', { count: selectedIds.size })}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {bulkDoneIds.length > 0 && (
+              <Button
+                size="sm"
+                loading={busy}
+                onClick={() => handleBulkStatus(bulkDoneIds, 'done')}
+              >
+                <CheckCircle {...SF} className="h-4 w-4" />
+                {t('tachograph.demandBulkMarkDone')}
+              </Button>
+            )}
+            {bulkClosedIds.length > 0 && (
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={busy}
+                onClick={() => handleBulkStatus(bulkClosedIds, 'closed')}
+              >
+                <CheckCircle {...SF} className="h-4 w-4" />
+                {t('tachograph.demandBulkMarkClosed')}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setSelectedIds(new Set())}
+            >
+              <XClose {...SF} className="h-4 w-4" />
+              {t('tachograph.demandClearSelection')}
+            </Button>
+          </div>
+        </div>
+      )}
 
-      {/* Create / edit: the request itself — a vehicle, and what it needs. */}
+      {filtered.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card px-6 py-12 text-center">
+          <p className="text-sm font-medium text-foreground">
+            {search.trim() || chantierFilter || period || status
+              ? t('tachograph.demandFilteredEmpty')
+              : queue === 'new'
+                ? t('tachograph.demandNewEmpty')
+                : queue === 'old'
+                  ? t('tachograph.demandOldEmpty')
+                  : t('tachograph.demandEmpty')}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {queue === 'new' && period && (
+              <Button variant="outline" size="sm" onClick={() => setPeriod('')}>
+                {t('tachograph.demandShowAllNew')}
+              </Button>
+            )}
+            {(search.trim() || chantierFilter || status) && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSearch('')
+                  setChantierFilter('')
+                  setStatus('')
+                  setPeriod('')
+                }}
+              >
+                {t('tachograph.demandResetFilters')}
+              </Button>
+            )}
+            {queue === 'new' && oldSearchMatches > 0 && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => switchQueue('old')}
+              >
+                {t('tachograph.demandViewOldMatches', { count: oldSearchMatches })}
+              </Button>
+            )}
+            {queue === 'new' && !search.trim() && !chantierFilter && !period && statusCounts.old > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => switchQueue('old')}
+              >
+                {t('tachograph.demandViewOldBtn')}
+              </Button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <Table
+          columns={columns}
+          data={filtered}
+          emptyMessage={t('tachograph.demandEmpty')}
+          onRowClick={setViewing}
+          selectable={canEditAny || canCreateOperation || canManageOwnDemand}
+          selectedKeys={selectedIds}
+          onSelectionChange={setSelectedIds}
+          getRowActions={getDemandRowActions}
+          getRowCopyText={(row) => row.reference}
+          shortcuts={demandShortcuts}
+        />
+      )}
+
+      {/* Create / edit: the request itself — one or more vehicles, and what each needs. */}
       <Modal
         isOpen={modalOpen}
         onClose={closeModal}
         title={editing ? t('tachograph.editDemand') : t('tachograph.newDemand')}
         size="xl"
+        scrollable
+        headerCls="flex items-start justify-between gap-3 border-b border-border px-4 py-3.5 sm:px-6 sm:py-4"
+        bodyCls="p-4 sm:p-6 text-muted-foreground"
+        footerCls="flex flex-wrap items-center justify-end gap-2 sm:gap-3 border-t border-border px-4 py-3.5 sm:px-6 sm:py-4"
         footer={
           <>
             <Button variant="outline" onClick={closeModal} disabled={saving}>
@@ -775,21 +1293,25 @@ export default function TachographDemands() {
           </>
         }
       >
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Input
-            label={t('tachograph.demandRequestedOn')}
-            type="date"
-            required
-            value={form.requested_on}
-            onChange={(e) => setForm({ ...form, requested_on: e.target.value })}
-          />
-          <Input
-            label={t('tachograph.demandRequestedBy')}
-            value={form.requested_by}
-            onChange={(e) => setForm({ ...form, requested_by: e.target.value })}
-            placeholder={t('tachograph.demandRequestedByPlaceholder')}
-          />
-          <div>
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+          <div className="min-w-0">
+            <Input
+              label={t('tachograph.demandRequestedOn')}
+              type="date"
+              required
+              value={form.requested_on}
+              onChange={(e) => setForm({ ...form, requested_on: e.target.value })}
+            />
+          </div>
+          <div className="min-w-0">
+            <Input
+              label={t('tachograph.demandRequestedBy')}
+              value={form.requested_by}
+              onChange={(e) => setForm({ ...form, requested_by: e.target.value })}
+              placeholder={t('tachograph.demandRequestedByPlaceholder')}
+            />
+          </div>
+          <div className="min-w-0">
             <Input
               label={t('tachograph.chantier')}
               list="demand-chantiers"
@@ -804,7 +1326,7 @@ export default function TachographDemands() {
               ))}
             </datalist>
           </div>
-          <div className="sm:col-span-2">
+          <div className="min-w-0 sm:col-span-2">
             <Input
               label={t('common.notes')}
               value={form.notes}
@@ -813,8 +1335,8 @@ export default function TachographDemands() {
             />
           </div>
 
-          <div className="sm:col-span-2">
-            <div className="mb-2 flex items-center justify-between gap-3">
+          <div className="min-w-0 border-t border-border pt-4 sm:col-span-2">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <label className="block text-[13px] font-medium text-muted-foreground">
                 {t('tachograph.demandLines')}
                 <span className="ml-1 text-destructive">*</span>
@@ -824,61 +1346,89 @@ export default function TachographDemands() {
                 {t('tachograph.demandAddLine')}
               </Button>
             </div>
-            <p className="mb-2 text-[12px] text-muted-foreground">{t('tachograph.demandLineHint')}</p>
-            <datalist id="demand-vehicle-plates">
-              {vehicles.flatMap((v) => {
-                const opts = [
-                  <option key={v.id} value={v.registration_plate || ''}>
-                    {v.code}
-                  </option>,
-                ]
-                if (v.ww_plate) {
-                  opts.push(
-                    <option key={`${v.id}-ww`} value={v.ww_plate}>
-                      {v.code} · {v.registration_plate}
-                    </option>
-                  )
-                }
-                return opts
-              })}
-            </datalist>
-            <div className="space-y-3">
+            <p className="mb-3 text-[12px] text-muted-foreground">{t('tachograph.demandLineHint')}</p>
+
+            {/* Quick multi-vehicle selector: search by code/letters/plate and pick multiple vehicles at once */}
+            <div className="mb-3 flex flex-col gap-2 rounded-lg border border-border bg-muted/25 p-3 sm:flex-row sm:items-center">
+              <div className="w-full min-w-0 sm:w-44 sm:shrink-0">
+                <Select
+                  options={kindOptions}
+                  value={batchKind}
+                  onChange={(e) => setBatchKind(e.target.value)}
+                  aria-label={t('tachograph.demandKindLabel')}
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <VehicleMultiPicker
+                  vehicles={vehicles}
+                  selectedIds={form.items.map((item) => item.vehicle_id).filter(Boolean)}
+                  onToggleVehicle={toggleDemandVehicle}
+                  onSelectMany={addManyDemandVehicles}
+                  placeholder={t('tachograph.addVehiclesPlaceholder')}
+                  ariaLabel={t('tachograph.demandVehicles')}
+                  selectedCountText={
+                    form.items.filter((item) => item.vehicle_id).length > 0
+                      ? t('tachograph.vehiclesSelectedCount', {
+                          count: form.items.filter((item) => item.vehicle_id).length,
+                        })
+                      : ''
+                  }
+                  addAllMatchingLabel={(count) =>
+                    t('tachograph.addAllMatchingVehicles', { count })
+                  }
+                  noMatchesText={t('tachograph.noVehiclesFound')}
+                  doneLabel={t('common.close')}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
               {form.items.map((item, index) => (
-                <div key={index} className="rounded-lg border border-border bg-muted/20 p-3">
-                  <div className="flex items-center gap-2">
+                <div key={item.id || index} className="min-w-0 rounded-lg border border-border bg-muted/15 p-3">
+                  <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start">
+                    <div className="flex min-w-0 items-center gap-2 sm:w-44 sm:shrink-0">
+                      <div className="min-w-0 flex-1">
+                        <Select
+                          options={kindOptions}
+                          value={item.kind}
+                          onChange={(e) => updateItem(index, { kind: e.target.value })}
+                          aria-label={t('tachograph.demandKindLabel')}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeItem(index)}
+                        disabled={form.items.length === 1}
+                        className="flex h-[44px] w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40 sm:hidden"
+                        aria-label={t('common.delete')}
+                        title={t('common.delete')}
+                      >
+                        <Trash {...SF} className="h-4 w-4" />
+                      </button>
+                    </div>
                     <div className="min-w-0 flex-1">
-                      <Select
-                        options={kindOptions}
-                        value={item.kind}
-                        onChange={(e) => updateItem(index, { kind: e.target.value })}
-                        aria-label={t('tachograph.demandKindLabel')}
+                      <VehicleCombobox
+                        vehicles={vehicles}
+                        value={item.vehicle_query}
+                        selectedId={item.vehicle_id}
+                        onChange={(val) => patchItemVehicle(index, val)}
+                        onSelectVehicle={(v) => selectItemVehicle(index, v)}
+                        placeholder={t('tachograph.pickVehicleSearch')}
+                        ariaLabel={t('tachograph.vehicle')}
+                        notFoundText={t('tachograph.vehicleNotFound')}
+                        emptyText={t('tachograph.noVehiclesFound')}
                       />
                     </div>
                     <button
                       type="button"
                       onClick={() => removeItem(index)}
                       disabled={form.items.length === 1}
-                      className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40"
+                      className="hidden h-[44px] w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40 sm:flex"
                       aria-label={t('common.delete')}
                       title={t('common.delete')}
                     >
                       <Trash {...SF} className="h-4 w-4" />
                     </button>
-                  </div>
-                  <div className="mt-2">
-                    <Input
-                      list="demand-vehicle-plates"
-                      autoComplete="off"
-                      value={item.vehicle_query}
-                      onChange={(e) => patchItemVehicle(index, e.target.value)}
-                      placeholder={t('tachograph.vehiclePlatePlaceholder')}
-                      aria-label={t('tachograph.vehiclePlate')}
-                      error={
-                        item.vehicle_query && !item.vehicle_id
-                          ? t('tachograph.vehicleNotFound')
-                          : undefined
-                      }
-                    />
                   </div>
                 </div>
               ))}

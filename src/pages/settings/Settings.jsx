@@ -185,11 +185,12 @@ function RoleRadio({ value, title, desc, icon: Icon, disabled }) {
 
 function UsersTab({ t }) {
   const [users, setUsers] = useState([])
+  const [chantierSuggestions, setChantierSuggestions] = useState([])
   const [loading, setLoading] = useState(true)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [current, setCurrent] = useState(null)
-  const [form, setForm] = useState({ email: '', password: '', display_name: '', role: 'user', permissions: [] })
+  const [form, setForm] = useState({ email: '', password: '', display_name: '', chantier: '', role: 'user', permissions: [] })
   const [baseline, setBaseline] = useState(null)
   const [saving, setSaving] = useState(false)
   const { showToast } = useToast()
@@ -204,7 +205,18 @@ function UsersTab({ t }) {
   const load = async () => {
     try {
       setLoading(true)
-      setUsers(await usersApi.list())
+      const [userList, opsRes, demandsRes] = await Promise.all([
+        usersApi.list(),
+        tachographApi.listOperations().catch(() => []),
+        tachographApi.listDemands().catch(() => []),
+      ])
+      setUsers(userList)
+      const values = new Set()
+      for (const row of [...(userList || []), ...(opsRes || []), ...(demandsRes || [])]) {
+        const val = (row?.chantier || '').trim()
+        if (val) values.add(val)
+      }
+      setChantierSuggestions([...values].sort((a, b) => a.localeCompare(b)))
     } catch (e) { showToast(t('settings.failedToLoad'), 'error') }
     finally { setLoading(false) }
   }
@@ -221,6 +233,7 @@ function UsersTab({ t }) {
       email: u.email,
       password: '',
       display_name: u.display_name || '',
+      chantier: u.chantier || '',
       role: u.role,
       permissions: u.role === 'admin' ? [...allPermissions] : normalizePermissions(u.permissions),
     }
@@ -250,17 +263,18 @@ function UsersTab({ t }) {
       return
     }
     const permissions = isAdminForm ? allPermissions : normalizePermissions(form.permissions)
+    const chantier = form.chantier.trim() || null
     try {
       setSaving(true)
       if (current) {
-        const updates = { display_name: form.display_name.trim(), role: form.role, permissions }
+        const updates = { display_name: form.display_name.trim(), chantier, role: form.role, permissions }
         if (form.password.trim()) updates.password = form.password
         const updated = await usersApi.update(current.id, updates)
         if (isSelf && updated) {
           refreshSession(updated)
         }
       } else {
-        await usersApi.create({ email: form.email.trim(), password: form.password, display_name: form.display_name.trim(), role: form.role, permissions })
+        await usersApi.create({ email: form.email.trim(), password: form.password, display_name: form.display_name.trim(), chantier, role: form.role, permissions })
       }
       markSaved()
       showToast(t('settings.saved'), 'success')
@@ -350,7 +364,23 @@ function UsersTab({ t }) {
                 required
               />
             </div>
-            <div className="grid gap-2 sm:col-span-2">
+            <div className="grid gap-2">
+              <Label htmlFor="user-chantier">{t('settings.chantier')}</Label>
+              <Input
+                id="user-chantier"
+                list="edit-user-chantiers"
+                autoComplete="off"
+                value={form.chantier}
+                onChange={(e) => setForm({ ...form, chantier: e.target.value })}
+                placeholder={t('settings.chantierPlaceholder')}
+              />
+              <datalist id="edit-user-chantiers">
+                {chantierSuggestions.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+            </div>
+            <div className="grid gap-2">
               <Label htmlFor="user-password">{current ? t('settings.newPassword') : t('settings.password')}</Label>
               <Input
                 id="user-password"
@@ -1294,6 +1324,14 @@ function AccountTab({ t }) {
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder={t('settings.optionalPlaceholder')}
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="acct-chantier">{t('settings.chantier')}</Label>
+            <Input
+              id="acct-chantier"
+              value={currentUser?.chantier || t('settings.chantierNone')}
+              disabled
             />
           </div>
         </CardContent>

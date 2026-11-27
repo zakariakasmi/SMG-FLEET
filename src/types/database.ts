@@ -168,6 +168,7 @@ export type Database = {
       users: {
         Row: {
           auth_id: string | null
+          chantier: string | null
           created_at: string | null
           display_name: string | null
           email: string
@@ -178,6 +179,7 @@ export type Database = {
         }
         Insert: {
           auth_id?: string | null
+          chantier?: string | null
           created_at?: string | null
           display_name?: string | null
           email: string
@@ -188,6 +190,7 @@ export type Database = {
         }
         Update: {
           auth_id?: string | null
+          chantier?: string | null
           created_at?: string | null
           display_name?: string | null
           email?: string
