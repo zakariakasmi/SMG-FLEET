@@ -1,5 +1,20 @@
 import { useState, useLayoutEffect, useEffect, useCallback } from 'react'
 
+export function useIsMobileViewport(breakpoint = 640) {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < breakpoint : false
+  )
+
+  useEffect(() => {
+    const check = () => setIsMobile(window.innerWidth < breakpoint)
+    check()
+    window.addEventListener('resize', check)
+    return () => window.removeEventListener('resize', check)
+  }, [breakpoint])
+
+  return isMobile
+}
+
 export function useDropdownPosition(open, anchorRef, preferredMaxHeight = 250) {
   const [style, setStyle] = useState(null)
 
@@ -16,9 +31,10 @@ export function useDropdownPosition(open, anchorRef, preferredMaxHeight = 250) {
     const spaceBelow = vpTop + vpHeight - rect.bottom - 10
     const spaceAbove = rect.top - vpTop - 10
     const placeAbove = spaceBelow < 160 && spaceAbove > spaceBelow
-    const maxHeight = Math.max(110, Math.min(preferredMaxHeight, placeAbove ? spaceAbove : spaceBelow))
-    const left = Math.max(vpLeft + 8, Math.min(rect.left, vpLeft + vpWidth - rect.width - 8))
-    const width = Math.min(rect.width, vpWidth - 16)
+    const availableSpace = Math.max(80, placeAbove ? spaceAbove : spaceBelow)
+    const maxHeight = Math.min(preferredMaxHeight, availableSpace)
+    const width = Math.min(rect.width, Math.max(180, vpWidth - 16))
+    const left = Math.max(vpLeft + 8, Math.min(rect.left, vpLeft + vpWidth - width - 8))
 
     setStyle({
       position: 'fixed',
@@ -27,7 +43,7 @@ export function useDropdownPosition(open, anchorRef, preferredMaxHeight = 250) {
       maxHeight,
       zIndex: 70,
       ...(placeAbove
-        ? { bottom: window.innerHeight - rect.top + 4 }
+        ? { top: Math.max(vpTop + 8, rect.top - 4), transform: 'translateY(-100%)' }
         : { top: rect.bottom + 4 }),
     })
   }, [anchorRef, preferredMaxHeight])

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, XClose, Check, SearchSm } from '@untitledui/icons'
-import { useDropdownPosition } from './useDropdownPosition'
+import { useDropdownPosition, useIsMobileViewport } from './useDropdownPosition'
 import { rankVehicleMatch } from './VehicleCombobox'
 
 const SF = { strokeWidth: 1.75, fill: 'none' }
@@ -47,8 +47,9 @@ export default function VehicleMultiPicker({
     [filtered, selectedSet]
   )
 
+  const isMobile = useIsMobileViewport()
   const menuOpen = open && (filtered.length > 0 || Boolean(noMatchesText))
-  const menuStyle = useDropdownPosition(menuOpen, anchorRef, 260)
+  const menuStyle = useDropdownPosition(menuOpen && !isMobile, anchorRef, 260)
 
   useEffect(() => {
     const onMouseDown = (event) => {
@@ -121,6 +122,87 @@ export default function VehicleMultiPicker({
     trimmed && unselectedFiltered.length > 1 && onSelectMany && addAllMatchingLabel
   )
 
+  const pickerDropdownBody = (
+    <>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1">
+        {filtered.length === 0 ? (
+          <div className="px-3 py-2.5 text-sm text-muted-foreground">{noMatchesText}</div>
+        ) : (
+          filtered.map((v, idx) => {
+            const isSelected = selectedSet.has(String(v.id))
+            const isHighlighted = highlightIndex === idx
+            return (
+              <button
+                key={v.id}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setHighlightIndex(idx)}
+                onClick={() => handleToggle(v)}
+                className={`flex min-h-[42px] w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                  isHighlighted
+                    ? 'bg-accent text-accent-foreground'
+                    : isSelected
+                      ? 'bg-primary/5 text-foreground hover:bg-accent/70'
+                      : 'hover:bg-accent/70 hover:text-accent-foreground'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
+                      isSelected
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-border bg-background'
+                    }`}
+                  >
+                    {isSelected && <Check className="h-3 w-3" />}
+                  </span>
+                  <span className="truncate font-semibold text-foreground">
+                    {v.code || v.registration_plate}
+                  </span>
+                </span>
+                {v.registration_plate && v.code && (
+                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                    {v.registration_plate}
+                  </span>
+                )}
+              </button>
+            )
+          })
+        )}
+      </div>
+
+      {(showAddAll || doneLabel) && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-muted/30 p-1">
+          {showAddAll ? (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onSelectMany(unselectedFiltered)
+                setQuery('')
+              }}
+              className="rounded-md px-3 py-1.5 text-left text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
+            >
+              {addAllMatchingLabel(unselectedFiltered.length)}
+            </button>
+          ) : (
+            <span />
+          )}
+          {doneLabel && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setOpen(false)}
+              className="rounded-md px-3 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              {doneLabel}
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  )
+
   return (
     <div className="w-full min-w-0" ref={wrapperRef}>
       <div
@@ -139,13 +221,24 @@ export default function VehicleMultiPicker({
           aria-autocomplete="list"
           aria-label={ariaLabel}
           autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          enterKeyHint="search"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value)
             setOpen(true)
             setHighlightIndex(0)
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setOpen(true)
+            if (isMobile) {
+              setTimeout(() => {
+                anchorRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+              }, 120)
+            }
+          }}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           className="min-w-0 flex-1 border-0 bg-transparent py-2 text-[16px] sm:text-[14px] text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-0"
@@ -187,7 +280,17 @@ export default function VehicleMultiPicker({
         </div>
       </div>
 
+      {menuOpen && isMobile && (
+        <div
+          ref={menuRef}
+          className="mt-1.5 flex max-h-56 w-full flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-md"
+        >
+          {pickerDropdownBody}
+        </div>
+      )}
+
       {menuOpen &&
+        !isMobile &&
         menuStyle &&
         createPortal(
           <div
@@ -195,82 +298,7 @@ export default function VehicleMultiPicker({
             style={menuStyle}
             className="flex flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg"
           >
-            <div className="overflow-y-auto overscroll-contain p-1">
-              {filtered.length === 0 ? (
-                <div className="px-3 py-2.5 text-sm text-muted-foreground">{noMatchesText}</div>
-              ) : (
-                filtered.map((v, idx) => {
-                  const isSelected = selectedSet.has(String(v.id))
-                  const isHighlighted = highlightIndex === idx
-                  return (
-                    <button
-                      key={v.id}
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onMouseEnter={() => setHighlightIndex(idx)}
-                      onClick={() => handleToggle(v)}
-                      className={`flex min-h-[42px] w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors ${
-                        isHighlighted
-                          ? 'bg-accent text-accent-foreground'
-                          : isSelected
-                            ? 'bg-primary/5 text-foreground hover:bg-accent/70'
-                            : 'hover:bg-accent/70 hover:text-accent-foreground'
-                      }`}
-                    >
-                      <span className="flex min-w-0 items-center gap-2.5">
-                        <span
-                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
-                            isSelected
-                              ? 'border-primary bg-primary text-primary-foreground'
-                              : 'border-border bg-background'
-                          }`}
-                        >
-                          {isSelected && <Check className="h-3 w-3" />}
-                        </span>
-                        <span className="truncate font-semibold text-foreground">
-                          {v.code || v.registration_plate}
-                        </span>
-                      </span>
-                      {v.registration_plate && v.code && (
-                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                          {v.registration_plate}
-                        </span>
-                      )}
-                    </button>
-                  )
-                })
-              )}
-            </div>
-
-            {(showAddAll || doneLabel) && (
-              <div className="flex items-center justify-between gap-2 border-t border-border bg-muted/30 p-1">
-                {showAddAll ? (
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      onSelectMany(unselectedFiltered)
-                      setQuery('')
-                    }}
-                    className="rounded-md px-3 py-1.5 text-left text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
-                  >
-                    {addAllMatchingLabel(unselectedFiltered.length)}
-                  </button>
-                ) : (
-                  <span />
-                )}
-                {doneLabel && (
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => setOpen(false)}
-                    className="rounded-md px-3 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                  >
-                    {doneLabel}
-                  </button>
-                )}
-              </div>
-            )}
+            {pickerDropdownBody}
           </div>,
           document.body
         )}

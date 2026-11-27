@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, Plus, XClose, Loading02, Check } from '@untitledui/icons'
-import { useDropdownPosition } from './useDropdownPosition'
+import { useDropdownPosition, useIsMobileViewport } from './useDropdownPosition'
 
 const SF = { strokeWidth: 1.75, fill: 'none' }
 
@@ -59,8 +59,9 @@ export default function ArticleCombobox({
 
   const showCreateAction = Boolean(canCreate && trimmed && !hasExactMatch)
   const totalChoices = filteredOptions.length + (showCreateAction ? 1 : 0)
+  const isMobile = useIsMobileViewport()
   const menuOpen = open && (filteredOptions.length > 0 || showCreateAction)
-  const menuStyle = useDropdownPosition(menuOpen, anchorRef, 240)
+  const menuStyle = useDropdownPosition(menuOpen && !isMobile, anchorRef, 240)
 
   useEffect(() => {
     const onMouseDown = (event) => {
@@ -150,8 +151,78 @@ export default function ArticleCombobox({
 
   const hasError = Boolean(trimmed && !selectedId)
 
+  const dropdownContent = (
+    <>
+      {filteredOptions.map((opt, idx) => {
+        const isSelected = String(opt.id) === String(selectedId)
+        const isHighlighted = highlightIndex === idx
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onMouseEnter={() => setHighlightIndex(idx)}
+            onClick={() => handleSelect(opt)}
+            className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+              isHighlighted
+                ? 'bg-accent text-accent-foreground'
+                : 'hover:bg-accent/70 hover:text-accent-foreground'
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <Check
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  isSelected ? 'text-primary opacity-100' : 'opacity-0'
+                }`}
+              />
+              <span className={`truncate ${isSelected ? 'font-semibold' : ''}`}>
+                {opt.label}
+              </span>
+            </span>
+            {opt.tariffPrice != null && formatPrice && (
+              <span className="shrink-0 text-xs font-medium tabular-nums text-muted-foreground">
+                {formatPrice(opt.tariffPrice)}
+              </span>
+            )}
+          </button>
+        )
+      })}
+
+      {showCreateAction && (
+        <>
+          {filteredOptions.length > 0 && <div className="my-1 h-px bg-border" />}
+          <button
+            type="button"
+            disabled={creating}
+            onMouseDown={(e) => e.preventDefault()}
+            onMouseEnter={() => setHighlightIndex(filteredOptions.length)}
+            onClick={handleCreate}
+            className={`flex min-h-[40px] w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-primary transition-colors disabled:opacity-60 ${
+              highlightIndex === filteredOptions.length
+                ? 'bg-primary/15'
+                : 'hover:bg-primary/10'
+            }`}
+          >
+            {creating ? (
+              <Loading02 className="h-4 w-4 shrink-0 animate-spin" />
+            ) : (
+              <Plus {...SF} className="h-4 w-4 shrink-0" />
+            )}
+            <span className="truncate">
+              {creating
+                ? creatingLabel
+                : createLabel
+                  ? createLabel(trimmed)
+                  : `Add "${trimmed}"`}
+            </span>
+          </button>
+        </>
+      )}
+    </>
+  )
+
   return (
-    <div className="w-full" ref={wrapperRef}>
+    <div className="w-full min-w-0" ref={wrapperRef}>
       <div className="relative" ref={anchorRef}>
         <input
           ref={inputRef}
@@ -161,6 +232,10 @@ export default function ArticleCombobox({
           aria-autocomplete="list"
           aria-label={ariaLabel}
           autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          enterKeyHint="search"
           value={value}
           disabled={creating}
           onChange={(e) => {
@@ -170,7 +245,14 @@ export default function ArticleCombobox({
             setOpen(true)
             setHighlightIndex(nextValue.trim() ? 0 : -1)
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setOpen(true)
+            if (isMobile) {
+              setTimeout(() => {
+                anchorRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+              }, 120)
+            }
+          }}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           className={`w-full min-w-0 rounded-md border bg-background px-3.5 py-2.5 pr-14 text-[16px] sm:text-[15px] text-foreground shadow-sm transition-all placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-60 ${
@@ -217,7 +299,17 @@ export default function ArticleCombobox({
         </button>
       </div>
 
+      {menuOpen && isMobile && (
+        <div
+          ref={menuRef}
+          className="mt-1.5 max-h-52 w-full overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md"
+        >
+          {dropdownContent}
+        </div>
+      )}
+
       {menuOpen &&
+        !isMobile &&
         menuStyle &&
         createPortal(
           <div
@@ -225,70 +317,7 @@ export default function ArticleCombobox({
             style={menuStyle}
             className="overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
           >
-            {filteredOptions.map((opt, idx) => {
-              const isSelected = String(opt.id) === String(selectedId)
-              const isHighlighted = highlightIndex === idx
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onMouseEnter={() => setHighlightIndex(idx)}
-                  onClick={() => handleSelect(opt)}
-                  className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors ${
-                    isHighlighted
-                      ? 'bg-accent text-accent-foreground'
-                      : 'hover:bg-accent/70 hover:text-accent-foreground'
-                  }`}
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <Check
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        isSelected ? 'text-primary opacity-100' : 'opacity-0'
-                      }`}
-                    />
-                    <span className={`truncate ${isSelected ? 'font-semibold' : ''}`}>
-                      {opt.label}
-                    </span>
-                  </span>
-                  {opt.tariffPrice != null && formatPrice && (
-                    <span className="shrink-0 text-xs font-medium tabular-nums text-muted-foreground">
-                      {formatPrice(opt.tariffPrice)}
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-
-            {showCreateAction && (
-              <>
-                {filteredOptions.length > 0 && <div className="my-1 h-px bg-border" />}
-                <button
-                  type="button"
-                  disabled={creating}
-                  onMouseEnter={() => setHighlightIndex(filteredOptions.length)}
-                  onClick={handleCreate}
-                  className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-primary transition-colors disabled:opacity-60 ${
-                    highlightIndex === filteredOptions.length
-                      ? 'bg-primary/15'
-                      : 'hover:bg-primary/10'
-                  }`}
-                >
-                  {creating ? (
-                    <Loading02 className="h-4 w-4 shrink-0 animate-spin" />
-                  ) : (
-                    <Plus {...SF} className="h-4 w-4 shrink-0" />
-                  )}
-                  <span className="truncate">
-                    {creating
-                      ? creatingLabel
-                      : createLabel
-                        ? createLabel(trimmed)
-                        : `Add "${trimmed}"`}
-                  </span>
-                </button>
-              </>
-            )}
+            {dropdownContent}
           </div>,
           document.body
         )}

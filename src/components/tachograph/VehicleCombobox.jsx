@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, XClose, Check, Truck01 } from '@untitledui/icons'
-import { useDropdownPosition } from './useDropdownPosition'
+import { useDropdownPosition, useIsMobileViewport } from './useDropdownPosition'
 
 const SF = { strokeWidth: 1.75, fill: 'none' }
 
@@ -93,8 +93,9 @@ export default function VehicleCombobox({
         .sort((a, b) => a.rank - b.rank)
         .map((entry) => entry.v)
 
+  const isMobile = useIsMobileViewport()
   const menuOpen = open && (filtered.length > 0 || Boolean(emptyText))
-  const menuStyle = useDropdownPosition(menuOpen, anchorRef, 250)
+  const menuStyle = useDropdownPosition(menuOpen && !isMobile, anchorRef, 250)
 
   useEffect(() => {
     const onMouseDown = (event) => {
@@ -170,8 +171,48 @@ export default function VehicleCombobox({
 
   const hasError = Boolean(trimmed && !selectedId)
 
+  const dropdownItems =
+    filtered.length === 0 ? (
+      <div className="px-3 py-2.5 text-sm text-muted-foreground">{emptyText}</div>
+    ) : (
+      filtered.map((v, idx) => {
+        const isSelected = String(v.id) === String(selectedId)
+        const isHighlighted = highlightIndex === idx
+        return (
+          <button
+            key={v.id}
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onMouseEnter={() => setHighlightIndex(idx)}
+            onClick={() => handleSelect(v)}
+            className={`flex min-h-[40px] w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+              isHighlighted
+                ? 'bg-accent text-accent-foreground'
+                : 'hover:bg-accent/70 hover:text-accent-foreground'
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <Check
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  isSelected ? 'text-primary opacity-100' : 'opacity-0'
+                }`}
+              />
+              <span className="truncate font-semibold text-foreground">
+                {v.code || v.registration_plate}
+              </span>
+            </span>
+            {v.registration_plate && v.code && (
+              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                {v.registration_plate}
+              </span>
+            )}
+          </button>
+        )
+      })
+    )
+
   return (
-    <div className="w-full" ref={wrapperRef}>
+    <div className="w-full min-w-0" ref={wrapperRef}>
       <div className="relative" ref={anchorRef}>
         <Truck01
           {...SF}
@@ -185,6 +226,10 @@ export default function VehicleCombobox({
           aria-autocomplete="list"
           aria-label={ariaLabel}
           autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          enterKeyHint="search"
           value={value}
           onChange={(e) => {
             const nextValue = e.target.value
@@ -193,7 +238,14 @@ export default function VehicleCombobox({
             setOpen(true)
             setHighlightIndex(nextValue.trim() ? 0 : -1)
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setOpen(true)
+            if (isMobile) {
+              setTimeout(() => {
+                anchorRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+              }, 120)
+            }
+          }}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           className={`w-full min-w-0 rounded-md border bg-background py-2.5 pl-9 pr-14 text-[16px] sm:text-[15px] text-foreground shadow-sm transition-all placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 ${
@@ -236,7 +288,17 @@ export default function VehicleCombobox({
         </button>
       </div>
 
+      {menuOpen && isMobile && (
+        <div
+          ref={menuRef}
+          className="mt-1.5 max-h-52 w-full overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md"
+        >
+          {dropdownItems}
+        </div>
+      )}
+
       {menuOpen &&
+        !isMobile &&
         menuStyle &&
         createPortal(
           <div
@@ -244,44 +306,7 @@ export default function VehicleCombobox({
             style={menuStyle}
             className="overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
           >
-            {filtered.length === 0 ? (
-              <div className="px-3 py-2.5 text-sm text-muted-foreground">{emptyText}</div>
-            ) : (
-              filtered.map((v, idx) => {
-                const isSelected = String(v.id) === String(selectedId)
-                const isHighlighted = highlightIndex === idx
-                return (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onMouseEnter={() => setHighlightIndex(idx)}
-                    onClick={() => handleSelect(v)}
-                    className={`flex min-h-[40px] w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors ${
-                      isHighlighted
-                        ? 'bg-accent text-accent-foreground'
-                        : 'hover:bg-accent/70 hover:text-accent-foreground'
-                    }`}
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Check
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          isSelected ? 'text-primary opacity-100' : 'opacity-0'
-                        }`}
-                      />
-                      <span className="truncate font-semibold text-foreground">
-                        {v.code || v.registration_plate}
-                      </span>
-                    </span>
-                    {v.registration_plate && v.code && (
-                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                        {v.registration_plate}
-                      </span>
-                    )}
-                  </button>
-                )
-              })
-            )}
+            {dropdownItems}
           </div>,
           document.body
         )}
