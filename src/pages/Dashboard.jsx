@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Calendar, Truck01, CurrencyDollar as Dollar, ArrowUpRight } from '@untitledui/icons'
 import { dashboardApi } from '../services/api'
@@ -53,6 +53,7 @@ export default function Dashboard() {
   const { t } = useTranslation()
   const { can } = useAuth()
   const canViewCharges = can('charges')
+  const canViewVehicles = can('vehicles')
 
   useEffect(() => {
     loadData()
@@ -223,23 +224,26 @@ export default function Dashboard() {
           rows={vehicleCharges}
           empty={t('dashboard.emptyCharges', { year: selectedYear })}
           paginate={vehicleCharges.length > 10}
-          onRowClick={(row) => row.code && navigate(`/vehicles/${row.code}`)}
-          getRowActions={(row) =>
-            row.code
-              ? [
-                  {
-                    type: 'label',
-                    label: [row.code, row.registration_plate].filter(Boolean).join(' · '),
-                  },
-                  {
-                    id: 'open',
-                    label: t('ui.openFullPage'),
-                    icon: ArrowUpRight,
-                    shortcut: 'Enter',
-                    onSelect: (r) => navigate(`/vehicles/${r.code}`),
-                  },
-                ]
-              : []
+          onRowClick={canViewVehicles ? (row) => row.code && navigate(`/vehicles/${row.code}`) : undefined}
+          getRowActions={
+            canViewVehicles
+              ? (row) =>
+                  row.code
+                    ? [
+                        {
+                          type: 'label',
+                          label: [row.code, row.registration_plate].filter(Boolean).join(' · '),
+                        },
+                        {
+                          id: 'open',
+                          label: t('ui.openFullPage'),
+                          icon: ArrowUpRight,
+                          shortcut: 'Enter',
+                          onSelect: (r) => navigate(`/vehicles/${r.code}`),
+                        },
+                      ]
+                    : []
+              : undefined
           }
         />
       )}
@@ -257,19 +261,21 @@ export default function Dashboard() {
           </p>
           <div className="flex gap-3">
             {can('addVehicles') && (
-              <a
-                href="/vehicles/new"
+              <Link
+                to="/vehicles/new"
                 className="inline-flex items-center px-4 py-2 rounded-md bg-primary text-primary-foreground font-semibold transition-colors hover:bg-primary/90"
               >
                 {t('dashboard.addFirstVehicle')}
-              </a>
+              </Link>
             )}
-            <a
-              href="/import"
-              className="inline-flex items-center px-4 py-2 rounded-md border border-primary text-primary font-semibold transition-colors hover:bg-primary/10"
-            >
-              {t('dashboard.importVehicles')}
-            </a>
+            {can('import') && (
+              <Link
+                to="/import"
+                className="inline-flex items-center px-4 py-2 rounded-md border border-primary text-primary font-semibold transition-colors hover:bg-primary/10"
+              >
+                {t('dashboard.importVehicles')}
+              </Link>
+            )}
           </div>
         </div>
       )}

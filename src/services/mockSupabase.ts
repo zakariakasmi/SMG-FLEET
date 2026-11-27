@@ -399,6 +399,10 @@ export function createMockSupabaseClient() {
   }
 
   let currentSession: any = readStoredSession()
+  if (currentSession && !db.users.some((u) => u.auth_id === currentSession.user?.id)) {
+    currentSession = null
+    writeStoredSession(null)
+  }
 
   function getNextId(table: string): number {
     nextIds[table] = nextIds[table] || 1

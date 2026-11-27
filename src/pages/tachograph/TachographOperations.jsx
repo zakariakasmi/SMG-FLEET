@@ -11,9 +11,11 @@ import {
   CreditCard01,
   AlertTriangle,
   Building01,
-  Copy01 as Duplicate,
   Download01 as Download,
   FileCheck01,
+  Truck01,
+  XClose,
+  Copy01 as Duplicate,
 } from '@untitledui/icons'
 import { tachographApi, vehiclesApi } from '../../services/api'
 import { useToast } from '../../context/ToastContext'
@@ -30,6 +32,9 @@ import Table from '../../components/ui/Table'
 import Modal, { ConfirmModal } from '../../components/ui/Modal'
 import EmptyState from '../../components/ui/EmptyState'
 import { PageSpinner } from '../../components/ui/Spinner'
+import ArticleCombobox from '../../components/tachograph/ArticleCombobox'
+import VehicleCombobox, { formatVehicleLabel } from '../../components/tachograph/VehicleCombobox'
+import VehicleMultiPicker from '../../components/tachograph/VehicleMultiPicker'
 
 const SF = { strokeWidth: 1.75, fill: 'none' }
 
@@ -38,6 +43,17 @@ const SF = { strokeWidth: 1.75, fill: 'none' }
 const VAT_RATE = 20
 
 const round2 = (value) => Math.round((Number(value) || 0) * 100) / 100
+
+const slugifyArticleCode = (name) => {
+  const base = String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40)
+  return base || 'operation'
+}
 
 const totalsOf = (ht, rate = VAT_RATE) => {
   const amountHT = Number(ht) || 0
@@ -86,14 +102,36 @@ const rowVehicles = (row) => {
   return [...seen.values()]
 }
 
-const emptyItem = (vehicleId = '', vehiclePlate = '') => ({
+let nextLocalId = 1
+const uid = () => `k-${nextLocalId++}`
+
+const emptyVehicleArticle = () => ({
+  id: uid(),
   operation_type_id: '',
   type_query: '',
-  vehicle_id: vehicleId ? String(vehicleId) : '',
-  vehicle_query: vehiclePlate,
   quantity: '1',
   unit_price: '',
   price_auto: false,
+})
+
+const emptyVehicleGroup = (vehicle = null) => ({
+  id: uid(),
+  vehicle_id: vehicle ? String(vehicle.id) : '',
+  vehicle_query: vehicle ? formatVehicleLabel(vehicle) : '',
+  articles: [emptyVehicleArticle()],
+})
+
+const emptyArticleGroup = (preselectedVehicles = []) => ({
+  id: uid(),
+  operation_type_id: '',
+  type_query: '',
+  unit_price: '',
+  price_auto: false,
+  vehicles: preselectedVehicles.map((v) => ({
+    id: uid(),
+    vehicle_id: String(v.id),
+    vehicle_query: formatVehicleLabel(v),
+  })),
 })
 
 const itemTotal = (item) =>
@@ -106,10 +144,163 @@ const formatQty = (value) => {
   return qty % 1 === 0 ? String(qty) : qty.toFixed(2)
 }
 
-const emptyForm = (vehicleId = '', vehiclePlate = '') => ({
+const flattenVehicleGroups = (vehicleGroups = []) => {
+  const out = []
+  for (const vg of vehicleGroups) {
+    for (const art of vg.articles || []) {
+      out.push({
+        vehicle_id: vg.vehicle_id || '',
+        vehicle_query: vg.vehicle_query || '',
+        operation_type_id: art.operation_type_id || '',
+        type_query: art.type_query || '',
+        quantity: art.quantity ?? '1',
+        unit_price: art.unit_price ?? '',
+        price_auto: Boolean(art.price_auto),
+      })
+    }
+  }
+  return out
+}
+
+const flattenArticleGroups = (articleGroups = []) => {
+  const out = []
+  for (const ag of articleGroups) {
+    if (!ag.vehicles?.length) {
+      if (ag.operation_type_id || ag.type_query) {
+        out.push({
+          vehicle_id: '',
+          vehicle_query: '',
+          operation_type_id: ag.operation_type_id || '',
+          type_query: ag.type_query || '',
+          quantity: '1',
+          unit_price: ag.unit_price ?? '',
+          price_auto: Boolean(ag.price_auto),
+        })
+      }
+      continue
+    }
+    for (const v of ag.vehicles) {
+      out.push({
+        vehicle_id: v.vehicle_id || '',
+        vehicle_query: v.vehicle_query || '',
+        operation_type_id: ag.operation_type_id || '',
+        type_query: ag.type_query || '',
+        quantity: '1',
+        unit_price: ag.unit_price ?? '',
+        price_auto: Boolean(ag.price_auto),
+      })
+    }
+  }
+  return out
+}
+
+const buildVehicleGroupsFromFlat = (flatLines = []) => {
+  const meaningful = flatLines.filter(
+    (l) => l.vehicle_id || l.vehicle_query || l.operation_type_id || l.type_query || l.unit_price !== ''
+  )
+  if (!meaningful.length) return [emptyVehicleGroup()]
+
+  const grouped = new Map()
+  for (const l of meaningful) {
+    const key = l.vehicle_id
+      ? `id:${l.vehicle_id}`
+      : l.vehicle_query
+        ? `q:${String(l.vehicle_query).trim().toLowerCase()}`
+        : '__none__'
+    if (!grouped.has(key)) {
+      grouped.set(key, {
+        id: uid(),
+        vehicle_id: l.vehicle_id || '',
+        vehicle_query: l.vehicle_query || '',
+        articles: [],
+      })
+    }
+    if (l.operation_type_id || l.type_query || l.unit_price !== '') {
+      grouped.get(key).articles.push({
+        id: uid(),
+        operation_type_id: l.operation_type_id || '',
+        type_query: l.type_query || '',
+        quantity: l.quantity ?? '1',
+        unit_price: l.unit_price ?? '',
+        price_auto: Boolean(l.price_auto),
+      })
+    }
+  }
+
+  return [...grouped.values()].map((vg) => ({
+    ...vg,
+    articles: vg.articles.length ? vg.articles : [emptyVehicleArticle()],
+  }))
+}
+
+const buildArticleGroupsFromFlat = (flatLines = []) => {
+  const meaningful = flatLines.filter(
+    (l) => l.vehicle_id || l.vehicle_query || l.operation_type_id || l.type_query || l.unit_price !== ''
+  )
+  if (!meaningful.length) return [emptyArticleGroup()]
+
+  const grouped = new Map()
+  for (const l of meaningful) {
+    const key = l.operation_type_id
+      ? `id:${l.operation_type_id}`
+      : l.type_query
+        ? `q:${String(l.type_query).trim().toLowerCase()}`
+        : '__none__'
+    if (!grouped.has(key)) {
+      grouped.set(key, {
+        operation_type_id: l.operation_type_id || '',
+        type_query: l.type_query || '',
+        lines: [],
+      })
+    }
+    grouped.get(key).lines.push(l)
+  }
+
+  return [...grouped.values()].map((g) => {
+    const vehicleLines = g.lines.filter((l) => l.vehicle_id || l.vehicle_query)
+    const firstPriced = g.lines.find((l) => l.unit_price !== '' && l.unit_price != null)
+    const unitPrice = firstPriced ? String(firstPriced.unit_price) : ''
+    const priceAuto = g.lines.some((l) => l.price_auto)
+
+    return {
+      id: uid(),
+      operation_type_id: g.operation_type_id,
+      type_query: g.type_query,
+      unit_price: unitPrice,
+      price_auto: priceAuto,
+      vehicles: vehicleLines.map((l) => ({
+        id: uid(),
+        vehicle_id: l.vehicle_id || '',
+        vehicle_query: l.vehicle_query || '',
+      })),
+    }
+  })
+}
+
+const detectEntryMode = (flatLines = []) => {
+  const uniqueVehicles = new Set(flatLines.map((l) => l.vehicle_id).filter(Boolean))
+  const uniqueArticles = new Set(flatLines.map((l) => l.operation_type_id).filter(Boolean))
+  if (uniqueVehicles.size <= 1) return 'by_vehicle'
+  const allQtyOne = flatLines.every((l) => Number(l.quantity ?? 1) === 1)
+  const pricesByArticle = new Map()
+  for (const l of flatLines) {
+    const k = l.operation_type_id || ''
+    if (!pricesByArticle.has(k)) pricesByArticle.set(k, new Set())
+    pricesByArticle.get(k).add(Number(l.unit_price ?? 0))
+  }
+  const samePricePerArticle = [...pricesByArticle.values()].every((set) => set.size <= 1)
+  if (allQtyOne && samePricePerArticle && (uniqueArticles.size <= 1 || uniqueVehicles.size > uniqueArticles.size)) {
+    return 'by_article'
+  }
+  return 'by_vehicle'
+}
+
+const emptyForm = (vehicle = null) => ({
   supplier_id: '',
   performed_on: todayISO(),
-  items: [emptyItem(vehicleId, vehiclePlate)],
+  entryMode: 'by_vehicle',
+  vehicleGroups: [emptyVehicleGroup(vehicle)],
+  articleGroups: [emptyArticleGroup(vehicle ? [vehicle] : [])],
   chantier: '',
   reference: '',
   purchase_order: '',
@@ -127,6 +318,7 @@ export default function TachographOperations() {
   const canCreate = can('addTachograph')
   const canEdit = can('editTachograph')
   const canDelete = can('deleteTachograph')
+  const canCreateArticle = canCreate || canEdit || can('manageTypes')
 
   const [rows, setRows] = useState([])
   const [suppliers, setSuppliers] = useState([])
@@ -151,9 +343,11 @@ export default function TachographOperations() {
   const [form, setForm] = useState(emptyForm())
   // The demand the form was opened from, shown as a banner in the modal.
   const [linkedDemand, setLinkedDemand] = useState(null)
+  const [duplicatedFrom, setDuplicatedFrom] = useState(null)
   const demandLinkRef = useRef('')
   const searchInputRef = useRef(null)
   const [saving, setSaving] = useState(false)
+  const [creatingArticleTarget, setCreatingArticleTarget] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [deletingBusy, setDeletingBusy] = useState(false)
 
@@ -186,11 +380,12 @@ export default function TachographOperations() {
   }, [load, retryKey])
 
   const openCreate = useCallback((vehicleId = '') => {
-    const vehicle = vehicles.find((v) => String(v.id) === String(vehicleId))
+    const vehicle = vehicles.find((v) => String(v.id) === String(vehicleId)) || null
     setEditing(null)
     setLinkedDemand(null)
+    setDuplicatedFrom(null)
     demandLinkRef.current = ''
-    setForm(emptyForm(vehicleId, vehicle?.registration_plate || ''))
+    setForm(emptyForm(vehicle))
     setModalOpen(true)
   }, [vehicles])
 
@@ -228,24 +423,28 @@ export default function TachographOperations() {
       .then((demand) => {
         if (!demand) return
         const lines = [...(demand.items || [])].sort((a, b) => (a.id || 0) - (b.id || 0))
-        const items = lines.length
-          ? lines.map((line) => ({
-              // The precise article is chosen here, not on the demand.
-              operation_type_id: '',
-              type_query: '',
-              vehicle_id: line.vehicle_id ? String(line.vehicle_id) : '',
-              vehicle_query: line.vehicle?.registration_plate || '',
-              quantity: '1',
-              unit_price: '',
-              price_auto: false,
-            }))
-          : [emptyItem()]
+        const flat = lines.map((line) => ({
+          // The precise article is chosen here, not on the demand.
+          operation_type_id: '',
+          type_query: '',
+          vehicle_id: line.vehicle_id ? String(line.vehicle_id) : '',
+          vehicle_query: line.vehicle ? formatVehicleLabel(line.vehicle) : '',
+          quantity: '1',
+          unit_price: '',
+          price_auto: false,
+        }))
+        const uniqueVehicles = new Set(flat.map((l) => l.vehicle_id).filter(Boolean))
+        const preferredMode = uniqueVehicles.size > 1 ? 'by_article' : 'by_vehicle'
+
         setEditing(null)
         setLinkedDemand(demand)
+        setDuplicatedFrom(null)
         setForm({
           supplier_id: '',
           performed_on: todayISO(),
-          items,
+          entryMode: preferredMode,
+          vehicleGroups: buildVehicleGroupsFromFlat(flat),
+          articleGroups: buildArticleGroupsFromFlat(flat),
           chantier: demand.chantier || '',
           reference: '',
           purchase_order: '',
@@ -292,39 +491,77 @@ export default function TachographOperations() {
     setModalOpen(false)
     setEditing(null)
     setLinkedDemand(null)
+    setDuplicatedFrom(null)
     demandLinkRef.current = ''
     setForm(emptyForm())
   }
 
-  const openEdit = (row) => {
+  const operationRowToFormLines = (row) => {
     const existing = row.items?.length
       ? [...row.items].sort((a, b) => (a.id || 0) - (b.id || 0))
       : [{ operation_type_id: row.operation_type_id, price: row.price_paid, vehicle: row.vehicle }]
-    const items = existing.map((item) => ({
-      operation_type_id: item.operation_type_id ? String(item.operation_type_id) : '',
-      type_query: operationTypeLabel(item.operation_type, i18n.language),
-      vehicle_id: item.vehicle_id ? String(item.vehicle_id) : row.vehicle_id ? String(row.vehicle_id) : '',
-      vehicle_query: item.vehicle?.registration_plate || row.vehicle?.registration_plate || '',
-      quantity: item.quantity == null ? '1' : String(Number(item.quantity)),
-      unit_price:
-        item.unit_price != null
-          ? String(Number(item.unit_price))
-          : item.price == null
-            ? ''
-            : String(Number(item.price)),
-      price_auto: false,
-    }))
+    return existing.map((item) => {
+      const v = item.vehicle || row.vehicle
+      return {
+        operation_type_id: item.operation_type_id ? String(item.operation_type_id) : '',
+        type_query: operationTypeLabel(item.operation_type, i18n.language),
+        vehicle_id: item.vehicle_id ? String(item.vehicle_id) : row.vehicle_id ? String(row.vehicle_id) : '',
+        vehicle_query: v ? formatVehicleLabel(v) : '',
+        quantity: item.quantity == null ? '1' : String(Number(item.quantity)),
+        unit_price:
+          item.unit_price != null
+            ? String(Number(item.unit_price))
+            : item.price == null
+              ? ''
+              : String(Number(item.price)),
+        price_auto: false,
+      }
+    })
+  }
+
+  const openEdit = (row) => {
+    const flat = operationRowToFormLines(row)
+    const preferredMode = detectEntryMode(flat)
     setEditing(row)
     setLinkedDemand(row.demand || null)
+    setDuplicatedFrom(null)
     setForm({
       supplier_id: String(row.supplier_id),
       performed_on: row.performed_on || todayISO(),
-      items: items.length ? items : [emptyItem()],
+      entryMode: preferredMode,
+      vehicleGroups: buildVehicleGroupsFromFlat(flat),
+      articleGroups: buildArticleGroupsFromFlat(flat),
       chantier: row.chantier || '',
       reference: row.reference || '',
       purchase_order: row.purchase_order || '',
       notes: row.notes || '',
       demand_id: row.demand_id ? String(row.demand_id) : '',
+    })
+    setModalOpen(true)
+  }
+
+  const openDuplicate = (row) => {
+    const flat = operationRowToFormLines(row)
+    const preferredMode = detectEntryMode(flat)
+    setEditing(null)
+    setLinkedDemand(null)
+    demandLinkRef.current = ''
+    setDuplicatedFrom(
+      [row.reference || t('tachograph.noDeliveryNote'), row.supplier?.name, formatDate(row.performed_on)]
+        .filter(Boolean)
+        .join(' · ')
+    )
+    setForm({
+      supplier_id: row.supplier_id ? String(row.supplier_id) : '',
+      performed_on: todayISO(),
+      entryMode: preferredMode,
+      vehicleGroups: buildVehicleGroupsFromFlat(flat),
+      articleGroups: buildArticleGroupsFromFlat(flat),
+      chantier: row.chantier || '',
+      reference: '',
+      purchase_order: '',
+      notes: row.notes || '',
+      demand_id: '',
     })
     setModalOpen(true)
   }
@@ -337,14 +574,10 @@ export default function TachographOperations() {
       vehicles.find((v) => String(v.registration_plate || '').trim().toLowerCase() === term) ||
       vehicles.find((v) => String(v.ww_plate || '').trim().toLowerCase() === term) ||
       vehicles.find((v) => String(v.code || '').trim().toLowerCase() === term) ||
+      vehicles.find((v) => formatVehicleLabel(v).toLowerCase() === term) ||
       null
     )
   }, [vehicles])
-
-  const patchItemVehicle = (index, value) => {
-    const match = matchVehicle(value)
-    updateItem(index, { vehicle_query: value, vehicle_id: match ? String(match.id) : '' })
-  }
 
   // The article is typed, not picked from a select: the label resolves back to
   // the operation type id, in the active language (or its code / FR / EN name).
@@ -376,77 +609,409 @@ export default function TachographOperations() {
     [tariffs]
   )
 
+  const switchEntryMode = (nextMode) => {
+    setForm((prev) => {
+      if (prev.entryMode === nextMode) return prev
+      if (nextMode === 'by_article') {
+        const flat = flattenVehicleGroups(prev.vehicleGroups)
+        return {
+          ...prev,
+          entryMode: 'by_article',
+          articleGroups: buildArticleGroupsFromFlat(flat),
+        }
+      }
+      const flat = flattenArticleGroups(prev.articleGroups)
+      return {
+        ...prev,
+        entryMode: 'by_vehicle',
+        vehicleGroups: buildVehicleGroupsFromFlat(flat),
+      }
+    })
+  }
+
   const handleSupplierChange = (nextSupplierId) => {
     setForm((prev) => ({
       ...prev,
       supplier_id: nextSupplierId,
-      items: prev.items.map((item) => {
-        if (!item.operation_type_id) return item
-        const tariffPrice = findTariffPrice(nextSupplierId, item.operation_type_id)
-        if (item.unit_price === '' || item.price_auto) {
-          if (tariffPrice !== null) {
-            return { ...item, unit_price: tariffPrice, price_auto: true }
+      vehicleGroups: prev.vehicleGroups.map((vg) => ({
+        ...vg,
+        articles: vg.articles.map((art) => {
+          if (!art.operation_type_id) return art
+          const tariffPrice = findTariffPrice(nextSupplierId, art.operation_type_id)
+          if (art.unit_price === '' || art.price_auto) {
+            if (tariffPrice !== null) {
+              return { ...art, unit_price: tariffPrice, price_auto: true }
+            }
+            if (art.price_auto) {
+              return { ...art, unit_price: '', price_auto: false }
+            }
           }
-          if (item.price_auto) {
-            return { ...item, unit_price: '', price_auto: false }
-          }
+          return art
+        }),
+      })),
+      articleGroups: prev.articleGroups.map((ag) => {
+        if (!ag.operation_type_id) return ag
+        const tariffPrice = findTariffPrice(nextSupplierId, ag.operation_type_id)
+        const canUpdate = ag.unit_price === '' || ag.price_auto
+        if (!canUpdate) return ag
+        const nextPrice = tariffPrice !== null ? tariffPrice : ag.price_auto ? '' : ag.unit_price
+        return {
+          ...ag,
+          unit_price: nextPrice,
+          price_auto: tariffPrice !== null,
         }
-        return item
       }),
     }))
   }
 
-  const patchItemType = (index, value) => {
+  // --- By-Vehicle mode handlers ---
+  const removeVehicleGroup = (groupIdx) =>
+    setForm((prev) => ({
+      ...prev,
+      vehicleGroups:
+        prev.vehicleGroups.length > 1
+          ? prev.vehicleGroups.filter((_, idx) => idx !== groupIdx)
+          : prev.vehicleGroups,
+    }))
+
+  const patchVehicleGroupQuery = (groupIdx, query) => {
+    const match = matchVehicle(query)
+    setForm((prev) => ({
+      ...prev,
+      vehicleGroups: prev.vehicleGroups.map((vg, idx) =>
+        idx === groupIdx
+          ? { ...vg, vehicle_query: query, vehicle_id: match ? String(match.id) : '' }
+          : vg
+      ),
+    }))
+  }
+
+  const selectVehicleGroupVehicle = (groupIdx, vehicle) => {
+    setForm((prev) => ({
+      ...prev,
+      vehicleGroups: prev.vehicleGroups.map((vg, idx) =>
+        idx === groupIdx
+          ? {
+              ...vg,
+              vehicle_id: String(vehicle.id),
+              vehicle_query: formatVehicleLabel(vehicle),
+            }
+          : vg
+      ),
+    }))
+  }
+
+  const addArticleToVehicleGroup = (groupIdx) =>
+    setForm((prev) => ({
+      ...prev,
+      vehicleGroups: prev.vehicleGroups.map((vg, idx) =>
+        idx === groupIdx ? { ...vg, articles: [...vg.articles, emptyVehicleArticle()] } : vg
+      ),
+    }))
+
+  const removeArticleFromVehicleGroup = (groupIdx, artIdx) =>
+    setForm((prev) => ({
+      ...prev,
+      vehicleGroups: prev.vehicleGroups.map((vg, idx) => {
+        if (idx !== groupIdx || vg.articles.length <= 1) return vg
+        return { ...vg, articles: vg.articles.filter((_, i) => i !== artIdx) }
+      }),
+    }))
+
+  const updateVehicleArticle = (groupIdx, artIdx, patch) =>
+    setForm((prev) => ({
+      ...prev,
+      vehicleGroups: prev.vehicleGroups.map((vg, gIdx) =>
+        gIdx === groupIdx
+          ? {
+              ...vg,
+              articles: vg.articles.map((art, aIdx) =>
+                aIdx === artIdx ? { ...art, ...patch } : art
+              ),
+            }
+          : vg
+      ),
+    }))
+
+  const patchVehicleArticleQuery = (groupIdx, artIdx, value) => {
     const match = matchOperationType(value)
     setForm((prev) => ({
       ...prev,
-      items: prev.items.map((item, i) => {
-        if (i !== index) return item
-        const nextTypeId = match ? String(match.id) : ''
-        const tariffPrice = nextTypeId ? findTariffPrice(prev.supplier_id, nextTypeId) : null
-        const shouldAutofill =
-          tariffPrice !== null && (item.unit_price === '' || item.price_auto)
+      vehicleGroups: prev.vehicleGroups.map((vg, gIdx) => {
+        if (gIdx !== groupIdx) return vg
         return {
-          ...item,
-          type_query: value,
-          operation_type_id: nextTypeId,
-          ...(shouldAutofill
-            ? { unit_price: tariffPrice, price_auto: true }
-            : item.price_auto && nextTypeId !== item.operation_type_id
-              ? { unit_price: '', price_auto: false }
-              : {}),
+          ...vg,
+          articles: vg.articles.map((art, aIdx) => {
+            if (aIdx !== artIdx) return art
+            const nextTypeId = match ? String(match.id) : ''
+            const tariffPrice = nextTypeId ? findTariffPrice(prev.supplier_id, nextTypeId) : null
+            const shouldAutofill =
+              tariffPrice !== null && (art.unit_price === '' || art.price_auto)
+            return {
+              ...art,
+              type_query: value,
+              operation_type_id: nextTypeId,
+              ...(shouldAutofill
+                ? { unit_price: tariffPrice, price_auto: true }
+                : art.price_auto && nextTypeId !== art.operation_type_id
+                  ? { unit_price: '', price_auto: false }
+                  : {}),
+            }
+          }),
         }
       }),
     }))
   }
 
-  const updateItem = (index, patch) => {
+  const selectVehicleArticle = (groupIdx, artIdx, nextTypeId, label) => {
     setForm((prev) => ({
       ...prev,
-      items: prev.items.map((item, i) => (i === index ? { ...item, ...patch } : item)),
+      vehicleGroups: prev.vehicleGroups.map((vg, gIdx) => {
+        if (gIdx !== groupIdx) return vg
+        return {
+          ...vg,
+          articles: vg.articles.map((art, aIdx) => {
+            if (aIdx !== artIdx) return art
+            const tariffPrice = nextTypeId ? findTariffPrice(prev.supplier_id, nextTypeId) : null
+            const shouldAutofill =
+              tariffPrice !== null && (art.unit_price === '' || art.price_auto)
+            return {
+              ...art,
+              type_query: label,
+              operation_type_id: String(nextTypeId),
+              ...(shouldAutofill
+                ? { unit_price: tariffPrice, price_auto: true }
+                : art.price_auto && String(nextTypeId) !== art.operation_type_id
+                  ? { unit_price: '', price_auto: false }
+                  : {}),
+            }
+          }),
+        }
+      }),
     }))
   }
-  const addItem = () =>
+
+  // --- By-Article mode handlers ---
+  const addArticleGroup = () =>
     setForm((prev) => ({
       ...prev,
-      items: [...prev.items, emptyItem()],
-    }))
-  const removeItem = (index) =>
-    setForm((prev) => ({
-      ...prev,
-      items: prev.items.length > 1 ? prev.items.filter((_, i) => i !== index) : prev.items,
+      articleGroups: [...prev.articleGroups, emptyArticleGroup()],
     }))
 
-  // Same article on another vehicle: copy the line and let the plate be typed.
-  const duplicateItem = (index) =>
-    setForm((prev) => {
-      const copy = { ...prev.items[index], vehicle_id: '', vehicle_query: '' }
-      const items = [...prev.items]
-      items.splice(index + 1, 0, copy)
-      return { ...prev, items }
+  const removeArticleGroup = (groupIdx) =>
+    setForm((prev) => ({
+      ...prev,
+      articleGroups:
+        prev.articleGroups.length > 1
+          ? prev.articleGroups.filter((_, idx) => idx !== groupIdx)
+          : prev.articleGroups,
+    }))
+
+  const patchArticleGroupQuery = (groupIdx, value) => {
+    const match = matchOperationType(value)
+    setForm((prev) => ({
+      ...prev,
+      articleGroups: prev.articleGroups.map((ag, idx) => {
+        if (idx !== groupIdx) return ag
+        const nextTypeId = match ? String(match.id) : ''
+        const tariffPrice = nextTypeId ? findTariffPrice(prev.supplier_id, nextTypeId) : null
+        const shouldAutofill =
+          tariffPrice !== null && (ag.unit_price === '' || ag.price_auto)
+        const nextPrice = shouldAutofill
+          ? tariffPrice
+          : ag.price_auto && nextTypeId !== ag.operation_type_id
+            ? ''
+            : ag.unit_price
+        const nextAuto = shouldAutofill
+          ? true
+          : ag.price_auto && nextTypeId !== ag.operation_type_id
+            ? false
+            : ag.price_auto
+
+        return {
+          ...ag,
+          type_query: value,
+          operation_type_id: nextTypeId,
+          unit_price: nextPrice,
+          price_auto: nextAuto,
+        }
+      }),
+    }))
+  }
+
+  const selectArticleGroupType = (groupIdx, nextTypeId, label) => {
+    setForm((prev) => ({
+      ...prev,
+      articleGroups: prev.articleGroups.map((ag, idx) => {
+        if (idx !== groupIdx) return ag
+        const tariffPrice = nextTypeId ? findTariffPrice(prev.supplier_id, nextTypeId) : null
+        const shouldAutofill =
+          tariffPrice !== null && (ag.unit_price === '' || ag.price_auto)
+        const nextPrice = shouldAutofill
+          ? tariffPrice
+          : ag.price_auto && String(nextTypeId) !== ag.operation_type_id
+            ? ''
+            : ag.unit_price
+        const nextAuto = shouldAutofill
+          ? true
+          : ag.price_auto && String(nextTypeId) !== ag.operation_type_id
+            ? false
+            : ag.price_auto
+
+        return {
+          ...ag,
+          type_query: label,
+          operation_type_id: String(nextTypeId),
+          unit_price: nextPrice,
+          price_auto: nextAuto,
+        }
+      }),
+    }))
+  }
+
+  const updateArticleGroupPrice = (groupIdx, unitPrice) => {
+    setForm((prev) => ({
+      ...prev,
+      articleGroups: prev.articleGroups.map((ag, idx) =>
+        idx === groupIdx ? { ...ag, unit_price: unitPrice, price_auto: false } : ag
+      ),
+    }))
+  }
+
+  const toggleVehicleInArticleGroup = (groupIdx, vehicle) => {
+    setForm((prev) => ({
+      ...prev,
+      articleGroups: prev.articleGroups.map((ag, idx) => {
+        if (idx !== groupIdx) return ag
+        const exists = ag.vehicles.some((v) => String(v.vehicle_id) === String(vehicle.id))
+        if (exists) {
+          return {
+            ...ag,
+            vehicles: ag.vehicles.filter((v) => String(v.vehicle_id) !== String(vehicle.id)),
+          }
+        }
+        return {
+          ...ag,
+          vehicles: [
+            ...ag.vehicles,
+            {
+              id: uid(),
+              vehicle_id: String(vehicle.id),
+              vehicle_query: formatVehicleLabel(vehicle),
+            },
+          ],
+        }
+      }),
+    }))
+  }
+
+  const addManyVehiclesToArticleGroup = (groupIdx, vehiclesToAdd) => {
+    setForm((prev) => ({
+      ...prev,
+      articleGroups: prev.articleGroups.map((ag, idx) => {
+        if (idx !== groupIdx) return ag
+        const existingIds = new Set(ag.vehicles.map((v) => String(v.vehicle_id)))
+        const additions = vehiclesToAdd
+          .filter((v) => !existingIds.has(String(v.id)))
+          .map((v) => ({
+            id: uid(),
+            vehicle_id: String(v.id),
+            vehicle_query: formatVehicleLabel(v),
+          }))
+        return { ...ag, vehicles: [...ag.vehicles, ...additions] }
+      }),
+    }))
+  }
+
+  const removeVehicleFromArticleGroup = (groupIdx, vehicleRowId) => {
+    setForm((prev) => ({
+      ...prev,
+      articleGroups: prev.articleGroups.map((ag, idx) =>
+        idx === groupIdx
+          ? { ...ag, vehicles: ag.vehicles.filter((v) => v.id !== vehicleRowId) }
+          : ag
+      ),
+    }))
+  }
+
+  // --- Inline new article creation ---
+  const createArticleRecord = async (rawName) => {
+    const trimmed = String(rawName || '').trim()
+    if (!trimmed || !canCreateArticle) return null
+
+    const existing = matchOperationType(trimmed)
+    if (existing) {
+      return {
+        record: existing,
+        label: operationTypeLabel(existing, i18n.language),
+        alreadyExisted: true,
+      }
+    }
+
+    const taken = new Set(types.map((ty) => ty.code))
+    const base = slugifyArticleCode(trimmed)
+    let code = base
+    let suffix = 2
+    while (taken.has(code)) code = `${base}_${suffix++}`
+
+    const created = await tachographApi.createOperationType({
+      code,
+      name_fr: trimmed,
+      name_en: trimmed,
+      default_interval_months: null,
+      requires_certificate: false,
+      sort_order: types.reduce((max, ty) => Math.max(max, Number(ty.sort_order) || 0), 0) + 10,
     })
 
-  const itemsHT = form.items.reduce((sum, item) => sum + itemTotal(item), 0)
+    setTypes((prev) => [...prev, created])
+    return {
+      record: created,
+      label: operationTypeLabel(created, i18n.language) || trimmed,
+      alreadyExisted: false,
+    }
+  }
+
+  const handleCreateArticleForVehicle = async (groupIdx, artIdx, rawName) => {
+    try {
+      setCreatingArticleTarget({ mode: 'by_vehicle', groupIdx, artIdx })
+      const res = await createArticleRecord(rawName)
+      if (!res) return
+      selectVehicleArticle(groupIdx, artIdx, res.record.id, res.label)
+      if (!res.alreadyExisted) {
+        showToast(t('tachograph.articleCreated', { name: res.label }), 'success')
+      }
+    } catch (e) {
+      console.error('Error creating tachograph article:', e)
+      showToast(e?.message || t('tachograph.articleCreateFailed'), 'error')
+    } finally {
+      setCreatingArticleTarget(null)
+    }
+  }
+
+  const handleCreateArticleForGroup = async (groupIdx, rawName) => {
+    try {
+      setCreatingArticleTarget({ mode: 'by_article', groupIdx })
+      const res = await createArticleRecord(rawName)
+      if (!res) return
+      selectArticleGroupType(groupIdx, res.record.id, res.label)
+      if (!res.alreadyExisted) {
+        showToast(t('tachograph.articleCreated', { name: res.label }), 'success')
+      }
+    } catch (e) {
+      console.error('Error creating tachograph article:', e)
+      showToast(e?.message || t('tachograph.articleCreateFailed'), 'error')
+    } finally {
+      setCreatingArticleTarget(null)
+    }
+  }
+
+  const itemsHT =
+    form.entryMode === 'by_vehicle'
+      ? flattenVehicleGroups(form.vehicleGroups).reduce((sum, item) => sum + itemTotal(item), 0)
+      : form.articleGroups.reduce(
+          (sum, ag) => sum + round2((ag.vehicles?.length || 0) * (Number(ag.unit_price) || 0)),
+          0
+        )
   const formTotals = totalsOf(itemsHT, VAT_RATE)
 
   // A demand only carries a kind (repair / periodic inspection); the article is
@@ -455,20 +1020,60 @@ export default function TachographOperations() {
     t(kind === 'visite_periodique' ? 'tachograph.demandKindPeriodic' : 'tachograph.demandKindRepair')
 
   const handleSave = async () => {
-    const items = form.items
-      .filter((item) => item.operation_type_id)
-      .map((item) => ({
+    if (!form.supplier_id || !form.performed_on) {
+      showToast(t('tachograph.requiredFields'), 'error')
+      return
+    }
+
+    let items = []
+    if (form.entryMode === 'by_vehicle') {
+      if (form.vehicleGroups.some((vg) => vg.vehicle_query && !vg.vehicle_id)) {
+        showToast(t('tachograph.vehicleNotFound'), 'error')
+        return
+      }
+      if (form.vehicleGroups.some((vg) => !vg.vehicle_id)) {
+        showToast(t('tachograph.lineVehicleRequired'), 'error')
+        return
+      }
+      const allArticles = form.vehicleGroups.flatMap((vg) => vg.articles)
+      if (allArticles.some((art) => art.type_query && !art.operation_type_id)) {
+        showToast(t('tachograph.articleNotFound'), 'error')
+        return
+      }
+      if (allArticles.some((art) => !art.operation_type_id)) {
+        showToast(t('tachograph.articleRequired'), 'error')
+        return
+      }
+      items = flattenVehicleGroups(form.vehicleGroups).map((item) => ({
         operation_type_id: Number(item.operation_type_id),
         vehicle_id: item.vehicle_id,
         quantity: item.quantity,
         unit_price: item.unit_price,
       }))
-
-    if (form.items.some((item) => item.type_query && !item.operation_type_id)) {
-      showToast(t('tachograph.articleNotFound'), 'error')
-      return
+    } else {
+      if (form.articleGroups.some((ag) => ag.type_query && !ag.operation_type_id)) {
+        showToast(t('tachograph.articleNotFound'), 'error')
+        return
+      }
+      if (form.articleGroups.some((ag) => !ag.operation_type_id)) {
+        showToast(t('tachograph.articleRequired'), 'error')
+        return
+      }
+      if (form.articleGroups.some((ag) => !ag.vehicles.length)) {
+        showToast(t('tachograph.articleGroupVehiclesRequired'), 'error')
+        return
+      }
+      items = form.articleGroups.flatMap((ag) =>
+        ag.vehicles.map((v) => ({
+          operation_type_id: Number(ag.operation_type_id),
+          vehicle_id: v.vehicle_id,
+          quantity: 1,
+          unit_price: ag.unit_price,
+        }))
+      )
     }
-    if (!form.supplier_id || !form.performed_on || items.length === 0) {
+
+    if (items.length === 0) {
       showToast(t('tachograph.requiredFields'), 'error')
       return
     }
@@ -517,6 +1122,7 @@ export default function TachographOperations() {
       setModalOpen(false)
       setEditing(null)
       setLinkedDemand(null)
+      setDuplicatedFrom(null)
       demandLinkRef.current = ''
       setForm(emptyForm())
       load()
@@ -551,6 +1157,15 @@ export default function TachographOperations() {
   const typeOptions = useMemo(
     () => types.map((ty) => ({ value: String(ty.id), label: operationTypeLabel(ty, i18n.language) })),
     [types, i18n.language]
+  )
+  const articleComboOptions = useMemo(
+    () =>
+      types.map((ty) => ({
+        id: String(ty.id),
+        label: operationTypeLabel(ty, i18n.language),
+        tariffPrice: form.supplier_id ? findTariffPrice(form.supplier_id, ty.id) : null,
+      })),
+    [types, i18n.language, form.supplier_id, findTariffPrice]
   )
   const years = useMemo(
     () =>
@@ -762,8 +1377,16 @@ export default function TachographOperations() {
         <section>
           <div className="mb-2 flex items-baseline justify-between gap-3">
             <h4 className="text-[13px] font-semibold text-foreground">{t('tachograph.items')}</h4>
-            <span className="text-[12px] text-muted-foreground">
-              {t('tachograph.articleCount', { n: lines.length })}
+            <span className="text-[12px] text-muted-foreground tabular-nums">
+              {(() => {
+                const uniqueArticles = new Set(lines.map((l) => l.operation_type_id).filter(Boolean)).size
+                const vehicleLabel = t('tachograph.vehicleCount', { count: vehicles.length })
+                const articleLabel =
+                  uniqueArticles <= 1
+                    ? t('tachograph.articleCountSingular')
+                    : t('tachograph.articleCount', { n: uniqueArticles })
+                return `${vehicleLabel} · ${articleLabel}`
+              })()}
             </span>
           </div>
 
@@ -978,13 +1601,17 @@ export default function TachographOperations() {
       key: 'items',
       label: t('tachograph.items'),
       render: (row) => {
-        const names = rowLines(row)
-          .map((line) => operationTypeLabel(line.operation_type, i18n.language))
-          .filter(Boolean)
+        const names = [
+          ...new Set(
+            rowLines(row)
+              .map((line) => operationTypeLabel(line.operation_type, i18n.language))
+              .filter(Boolean)
+          ),
+        ]
         if (!names.length) return <span className="text-muted-foreground">—</span>
         if (names.length === 1) return names[0]
         return (
-          <span className="text-muted-foreground">
+          <span className="text-muted-foreground" title={names.join('\n')}>
             {t('tachograph.articleCount', { n: names.length })}
           </span>
         )
@@ -1036,8 +1663,23 @@ export default function TachographOperations() {
               }}
               className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               aria-label={t('common.edit')}
+              title={t('common.edit')}
             >
               <Edit {...SF} className="h-4 w-4" />
+            </button>
+          )}
+          {canCreate && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                openDuplicate(row)
+              }}
+              className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              aria-label={t('tachograph.duplicateOperation')}
+              title={t('tachograph.duplicateOperation')}
+            >
+              <Duplicate {...SF} className="h-4 w-4" />
             </button>
           )}
           {canDelete && (
@@ -1049,6 +1691,7 @@ export default function TachographOperations() {
               }}
               className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
               aria-label={t('common.delete')}
+              title={t('common.delete')}
             >
               <Trash {...SF} className="h-4 w-4" />
             </button>
@@ -1080,6 +1723,16 @@ export default function TachographOperations() {
         icon: Edit,
         shortcut: 'E',
         onSelect: (r) => openEdit(r),
+      })
+    }
+
+    if (canCreate) {
+      actions.push({
+        id: 'duplicate',
+        label: t('tachograph.duplicateOperation'),
+        icon: Duplicate,
+        shortcut: 'D',
+        onSelect: (r) => openDuplicate(r),
       })
     }
 
@@ -1209,16 +1862,22 @@ export default function TachographOperations() {
                   type="button"
                   onClick={() => setDocFilter(option.value)}
                   aria-pressed={active}
-                  className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                  className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
                     active
-                      ? 'bg-background text-foreground shadow-sm'
+                      ? 'bg-brand text-brand-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {option.label}
                   <span
                     className={`rounded-full px-1.5 text-[11px] tabular-nums ${
-                      option.alert ? 'bg-destructive/10 text-destructive' : 'bg-muted text-muted-foreground'
+                      active
+                        ? option.alert
+                          ? 'bg-white text-destructive'
+                          : 'bg-white/20 text-brand-foreground'
+                        : option.alert
+                          ? 'bg-destructive/10 text-destructive'
+                          : 'bg-muted text-muted-foreground'
                     }`}
                   >
                     {option.count}
@@ -1316,8 +1975,18 @@ export default function TachographOperations() {
       <Modal
         isOpen={modalOpen}
         onClose={closeModal}
-        title={editing ? t('tachograph.editOperation') : t('tachograph.newOperation')}
-        size="lg"
+        title={
+          editing
+            ? t('tachograph.editOperation')
+            : duplicatedFrom
+              ? t('tachograph.duplicateOperationTitle')
+              : t('tachograph.newOperation')
+        }
+        size="xl"
+        scrollable
+        headerCls="flex items-start justify-between gap-3 border-b border-border px-5 py-4 sm:px-6"
+        bodyCls="p-5 sm:p-6"
+        footerCls="flex items-center justify-end gap-3 border-t border-border px-5 py-4 sm:px-6"
         footer={
           <>
             <Button variant="outline" onClick={closeModal} disabled={saving}>
@@ -1329,6 +1998,14 @@ export default function TachographOperations() {
           </>
         }
       >
+        {duplicatedFrom && (
+          <div className="mb-4 flex items-start gap-3 rounded-lg border border-border bg-muted/40 px-3.5 py-3">
+            <Duplicate {...SF} className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <p className="min-w-0 text-[13px] text-foreground">
+              {t('tachograph.duplicateHint', { source: duplicatedFrom })}
+            </p>
+          </div>
+        )}
         {linkedDemand && (
           <div className="mb-4 flex items-start gap-3 rounded-lg border border-primary/30 bg-primary/5 px-3.5 py-3">
             <FileCheck01 {...SF} className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
@@ -1398,122 +2075,343 @@ export default function TachographOperations() {
             />
           </div>
 
-          <div className="sm:col-span-2">
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <label className="block text-[13px] font-medium text-muted-foreground">
+          <div className="sm:col-span-2 border-t border-border pt-4">
+            <div className="mb-4 space-y-2.5">
+              <label className="block text-[14px] font-semibold text-foreground">
                 {t('tachograph.items')}
                 <span className="ml-1 text-destructive">*</span>
               </label>
-              <Button type="button" variant="outline" size="sm" onClick={addItem}>
-                <Plus {...SF} className="h-4 w-4" />
-                {t('tachograph.addItem')}
-              </Button>
+
+              <div
+                role="group"
+                aria-label={t('tachograph.entryModeLabel')}
+                className="grid grid-cols-1 gap-1.5 rounded-xl border border-border bg-muted/50 p-1.5 sm:grid-cols-2"
+              >
+                <button
+                  type="button"
+                  onClick={() => switchEntryMode('by_vehicle')}
+                  aria-pressed={form.entryMode === 'by_vehicle'}
+                  className={`flex min-h-[48px] items-center justify-center gap-2.5 whitespace-nowrap rounded-lg px-4 py-2.5 text-[15px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                    form.entryMode === 'by_vehicle'
+                      ? 'bg-brand text-brand-foreground shadow-sm'
+                      : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
+                  }`}
+                >
+                  <Truck01 {...SF} className="h-5 w-5 shrink-0" />
+                  <span>{t('tachograph.modeByVehicle')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchEntryMode('by_article')}
+                  aria-pressed={form.entryMode === 'by_article'}
+                  className={`flex min-h-[48px] items-center justify-center gap-2.5 whitespace-nowrap rounded-lg px-4 py-2.5 text-[15px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                    form.entryMode === 'by_article'
+                      ? 'bg-brand text-brand-foreground shadow-sm'
+                      : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
+                  }`}
+                >
+                  <Tool01 {...SF} className="h-5 w-5 shrink-0" />
+                  <span>{t('tachograph.modeByArticle')}</span>
+                </button>
+              </div>
+
+              <p className="text-[13px] text-muted-foreground">
+                {form.entryMode === 'by_vehicle'
+                  ? t('tachograph.modeByVehicleHint')
+                  : t('tachograph.modeByArticleHint')}
+              </p>
             </div>
-            <p className="mb-2 text-[12px] text-muted-foreground">{t('tachograph.lineHint')}</p>
-            <datalist id="tacho-vehicle-plates">
-              {vehicles.flatMap((v) => {
-                const opts = [
-                  <option key={v.id} value={v.registration_plate || ''}>
-                    {v.code}
-                  </option>,
-                ]
-                if (v.ww_plate) {
-                  opts.push(
-                    <option key={`${v.id}-ww`} value={v.ww_plate}>
-                      {v.code} · {v.registration_plate}
-                    </option>
-                  )
-                }
-                return opts
-              })}
-            </datalist>
-            <datalist id="tacho-article-types">
-              {types.map((ty) => (
-                <option key={ty.id} value={operationTypeLabel(ty, i18n.language)} />
-              ))}
-            </datalist>
-            <div className="space-y-3">
-              {form.items.map((item, index) => (
-                <div key={index} className="rounded-lg border border-border bg-muted/20 p-3">
-                  <div className="flex items-center gap-2">
-                    <div className="min-w-0 flex-1">
-                      <Input
-                        list="tacho-article-types"
-                        autoComplete="off"
-                        value={item.type_query}
-                        onChange={(e) => patchItemType(index, e.target.value)}
-                        placeholder={t('tachograph.pickOperation')}
-                        aria-label={t('tachograph.items')}
-                        error={
-                          item.type_query && !item.operation_type_id
-                            ? t('tachograph.articleNotFound')
-                            : undefined
-                        }
-                      />
+
+            {form.entryMode === 'by_vehicle' ? (
+              <div className="space-y-3">
+                {form.vehicleGroups.map((vg, groupIdx) => {
+                  const groupHT = vg.articles.reduce((sum, art) => sum + itemTotal(art), 0)
+                  const showGroupSubtotal = form.vehicleGroups.length > 1
+                  return (
+                    <div
+                      key={vg.id}
+                      className="rounded-lg border border-border bg-muted/15 p-3.5"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <div className="min-w-0 flex-1">
+                          <VehicleCombobox
+                            vehicles={vehicles}
+                            value={vg.vehicle_query}
+                            selectedId={vg.vehicle_id}
+                            onChange={(val) => patchVehicleGroupQuery(groupIdx, val)}
+                            onSelectVehicle={(v) => selectVehicleGroupVehicle(groupIdx, v)}
+                            placeholder={t('tachograph.pickVehicleSearch')}
+                            ariaLabel={t('tachograph.vehicle')}
+                            notFoundText={t('tachograph.vehicleNotFound')}
+                            emptyText={t('tachograph.noVehiclesFound')}
+                          />
+                        </div>
+                        {showGroupSubtotal && (
+                          <div className="flex shrink-0 items-center gap-2 pt-1">
+                            <span className="text-xs font-semibold tabular-nums text-muted-foreground">
+                              {formatCurrency(groupHT)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => removeVehicleGroup(groupIdx)}
+                              className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                              aria-label={t('common.delete')}
+                              title={t('common.delete')}
+                            >
+                              <Trash {...SF} className="h-4 w-4" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="mt-3 space-y-2 border-t border-border/60 pt-3">
+                        <div className="hidden gap-2 px-0.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1fr)_4.75rem_7.25rem_6.25rem_2rem]">
+                          <span>{t('tachograph.items')}</span>
+                          <span className="text-right">{t('tachograph.quantity')}</span>
+                          <span className="text-right">{t('tachograph.unitPriceHTShort')}</span>
+                          <span className="text-right">{t('tachograph.lineTotal')}</span>
+                          <span />
+                        </div>
+
+                        {vg.articles.map((art, artIdx) => {
+                          const isCreating =
+                            creatingArticleTarget?.mode === 'by_vehicle' &&
+                            creatingArticleTarget.groupIdx === groupIdx &&
+                            creatingArticleTarget.artIdx === artIdx
+                          return (
+                            <div
+                              key={art.id}
+                              className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_4.75rem_7.25rem_6.25rem_2rem] sm:items-start"
+                            >
+                              <ArticleCombobox
+                                value={art.type_query}
+                                selectedId={art.operation_type_id}
+                                options={articleComboOptions}
+                                onChange={(val) => patchVehicleArticleQuery(groupIdx, artIdx, val)}
+                                onSelectOption={(opt) =>
+                                  selectVehicleArticle(groupIdx, artIdx, opt.id, opt.label)
+                                }
+                                onCreateArticle={(name) =>
+                                  handleCreateArticleForVehicle(groupIdx, artIdx, name)
+                                }
+                                canCreate={canCreateArticle}
+                                creating={isCreating}
+                                placeholder={t('tachograph.pickOperation')}
+                                ariaLabel={t('tachograph.items')}
+                                notFoundText={t('tachograph.articleNotFound')}
+                                notFoundShortText={t('tachograph.articleNotFoundShort')}
+                                createLabel={(name) => t('tachograph.createArticleInline', { name })}
+                                creatingLabel={t('tachograph.creatingArticle')}
+                                formatPrice={formatCurrency}
+                              />
+                              <Input
+                                type="number"
+                                min="0.01"
+                                step="0.01"
+                                className="text-right tabular-nums"
+                                value={art.quantity}
+                                onChange={(e) =>
+                                  updateVehicleArticle(groupIdx, artIdx, { quantity: e.target.value })
+                                }
+                                placeholder={t('tachograph.quantity')}
+                                aria-label={t('tachograph.quantity')}
+                              />
+                              <Input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                className="text-right tabular-nums"
+                                value={art.unit_price}
+                                onChange={(e) =>
+                                  updateVehicleArticle(groupIdx, artIdx, {
+                                    unit_price: e.target.value,
+                                    price_auto: false,
+                                  })
+                                }
+                                placeholder={t('tachograph.unitPriceHTShort')}
+                                aria-label={t('tachograph.unitPriceHT')}
+                              />
+                              <div className="flex h-[42px] items-center justify-end text-sm font-semibold tabular-nums text-foreground">
+                                {formatCurrency(itemTotal(art))}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => removeArticleFromVehicleGroup(groupIdx, artIdx)}
+                                disabled={vg.articles.length === 1}
+                                className="flex h-[42px] w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40"
+                                aria-label={t('common.delete')}
+                                title={t('common.delete')}
+                              >
+                                <XClose {...SF} className="h-4 w-4" />
+                              </button>
+                            </div>
+                          )
+                        })}
+
+                        <div className="pt-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => addArticleToVehicleGroup(groupIdx)}
+                          >
+                            <Plus {...SF} className="h-3.5 w-3.5" />
+                            {t('tachograph.addArticleToVehicle')}
+                          </Button>
+                        </div>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => duplicateItem(index)}
-                      className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                      aria-label={t('tachograph.duplicateLine')}
-                      title={t('tachograph.duplicateLine')}
+                  )
+                })}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {form.articleGroups.map((ag, groupIdx) => {
+                  const isCreating =
+                    creatingArticleTarget?.mode === 'by_article' &&
+                    creatingArticleTarget.groupIdx === groupIdx
+                  const unitPriceNum = Number(ag.unit_price) || 0
+                  const groupHT = round2(ag.vehicles.length * unitPriceNum)
+                  const selectedVehicleIds = ag.vehicles.map((v) => v.vehicle_id)
+                  const showRemoveGroup = form.articleGroups.length > 1
+
+                  return (
+                    <div
+                      key={ag.id}
+                      className="rounded-lg border border-border bg-muted/15 p-3.5"
                     >
-                      <Duplicate {...SF} className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => removeItem(index)}
-                      disabled={form.items.length === 1}
-                      className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40"
-                      aria-label={t('common.delete')}
-                      title={t('common.delete')}
-                    >
-                      <Trash {...SF} className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_5rem_8rem]">
-                    <Input
-                      list="tacho-vehicle-plates"
-                      autoComplete="off"
-                      value={item.vehicle_query}
-                      onChange={(e) => patchItemVehicle(index, e.target.value)}
-                      placeholder={t('tachograph.vehiclePlate')}
-                      aria-label={t('tachograph.vehiclePlate')}
-                      error={
-                        item.vehicle_query && !item.vehicle_id
-                          ? t('tachograph.vehicleNotFound')
-                          : undefined
-                      }
-                    />
-                    <Input
-                      type="number"
-                      min="0.01"
-                      step="0.01"
-                      value={item.quantity}
-                      onChange={(e) => updateItem(index, { quantity: e.target.value })}
-                      placeholder={t('tachograph.quantity')}
-                      aria-label={t('tachograph.quantity')}
-                    />
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={item.unit_price}
-                      onChange={(e) => updateItem(index, { unit_price: e.target.value, price_auto: false })}
-                      placeholder={t('tachograph.unitPriceHT')}
-                      aria-label={t('tachograph.unitPriceHT')}
-                    />
-                  </div>
-                  <div className="mt-1.5 flex items-center justify-end gap-2 text-[12px]">
-                    <span className="text-muted-foreground">{t('tachograph.lineTotal')}</span>
-                    <span className="font-semibold tabular-nums text-foreground">
-                      {formatCurrency(itemTotal(item))}
-                    </span>
-                  </div>
+                      <div
+                        className={`hidden gap-2.5 px-0.5 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground sm:grid ${
+                          showRemoveGroup
+                            ? 'sm:grid-cols-[minmax(0,1fr)_9.5rem_2.25rem]'
+                            : 'sm:grid-cols-[minmax(0,1fr)_9.5rem]'
+                        }`}
+                      >
+                        <span>{t('tachograph.items')}</span>
+                        <span className="text-right">{t('tachograph.unitPriceHT')}</span>
+                        {showRemoveGroup && <span />}
+                      </div>
+
+                      <div
+                        className={`grid gap-2.5 sm:items-start ${
+                          showRemoveGroup
+                            ? 'sm:grid-cols-[minmax(0,1fr)_9.5rem_2.25rem]'
+                            : 'sm:grid-cols-[minmax(0,1fr)_9.5rem]'
+                        }`}
+                      >
+                        <ArticleCombobox
+                          value={ag.type_query}
+                          selectedId={ag.operation_type_id}
+                          options={articleComboOptions}
+                          onChange={(val) => patchArticleGroupQuery(groupIdx, val)}
+                          onSelectOption={(opt) =>
+                            selectArticleGroupType(groupIdx, opt.id, opt.label)
+                          }
+                          onCreateArticle={(name) => handleCreateArticleForGroup(groupIdx, name)}
+                          canCreate={canCreateArticle}
+                          creating={isCreating}
+                          placeholder={t('tachograph.pickOperation')}
+                          ariaLabel={t('tachograph.items')}
+                          notFoundText={t('tachograph.articleNotFound')}
+                          notFoundShortText={t('tachograph.articleNotFoundShort')}
+                          createLabel={(name) => t('tachograph.createArticleInline', { name })}
+                          creatingLabel={t('tachograph.creatingArticle')}
+                          formatPrice={formatCurrency}
+                        />
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          className="text-right tabular-nums"
+                          value={ag.unit_price}
+                          onChange={(e) => updateArticleGroupPrice(groupIdx, e.target.value)}
+                          placeholder={t('tachograph.unitPriceHTShort')}
+                          aria-label={t('tachograph.unitPriceHT')}
+                        />
+                        {showRemoveGroup && (
+                          <button
+                            type="button"
+                            onClick={() => removeArticleGroup(groupIdx)}
+                            className="flex h-[42px] w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                            aria-label={t('common.delete')}
+                            title={t('common.delete')}
+                          >
+                            <Trash {...SF} className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="mt-3 space-y-2.5 border-t border-border/60 pt-3">
+                        <VehicleMultiPicker
+                          vehicles={vehicles}
+                          selectedIds={selectedVehicleIds}
+                          onToggleVehicle={(v) => toggleVehicleInArticleGroup(groupIdx, v)}
+                          onSelectMany={(list) => addManyVehiclesToArticleGroup(groupIdx, list)}
+                          placeholder={t('tachograph.addVehiclesPlaceholder')}
+                          ariaLabel={t('tachograph.vehicle')}
+                          selectedCountText={
+                            ag.vehicles.length > 0
+                              ? t('tachograph.vehiclesSelectedCount', { count: ag.vehicles.length })
+                              : ''
+                          }
+                          addAllMatchingLabel={(count) =>
+                            t('tachograph.addAllMatchingVehicles', { count })
+                          }
+                          noMatchesText={t('tachograph.noVehiclesFound')}
+                        />
+
+                        {ag.vehicles.length === 0 ? (
+                          <p className="py-2 text-center text-[12px] text-muted-foreground">
+                            {t('tachograph.noVehiclesInArticleGroup')}
+                          </p>
+                        ) : (
+                          <>
+                            <div className="grid gap-1.5 sm:grid-cols-2">
+                              {ag.vehicles.map((vRow) => (
+                                <div
+                                  key={vRow.id}
+                                  className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-background px-3 py-2"
+                                >
+                                  <span className="min-w-0 truncate text-sm font-medium text-foreground">
+                                    {vRow.vehicle_query}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeVehicleFromArticleGroup(groupIdx, vRow.id)}
+                                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                                    aria-label={t('common.delete')}
+                                    title={t('common.delete')}
+                                  >
+                                    <XClose {...SF} className="h-4 w-4" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="flex items-center justify-end px-1 pt-0.5 text-[13px] tabular-nums text-muted-foreground">
+                              <span>
+                                {ag.vehicles.length} × {formatCurrency(unitPriceNum)} ={' '}
+                                <span className="font-semibold text-foreground">
+                                  {formatCurrency(groupHT)}
+                                </span>
+                              </span>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+
+                <div className="flex justify-start">
+                  <Button type="button" variant="outline" size="sm" onClick={addArticleGroup}>
+                    <Plus {...SF} className="h-4 w-4" />
+                    {t('tachograph.addArticleGroup')}
+                  </Button>
                 </div>
-              ))}
-            </div>
-            <div className="mt-3 space-y-1.5 border-t border-border pt-3 text-sm">
+              </div>
+            )}
+
+            <div className="mt-4 space-y-1.5 border-t border-border pt-3 text-sm">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-muted-foreground">{t('tachograph.totalHT')}</span>
                 <span className="tabular-nums text-foreground">{formatCurrency(formTotals.ht)}</span>
@@ -1553,6 +2451,19 @@ export default function TachographOperations() {
             <Button variant="outline" onClick={() => setViewing(null)}>
               {t('common.close')}
             </Button>
+            {canCreate && viewing && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  const row = viewing
+                  setViewing(null)
+                  openDuplicate(row)
+                }}
+              >
+                <Duplicate {...SF} className="h-4 w-4" />
+                {t('tachograph.duplicateOperation')}
+              </Button>
+            )}
             {canEdit && viewing && (
               <Button
                 onClick={() => {

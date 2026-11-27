@@ -11,17 +11,17 @@ function Sheet({
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
 }
 
-function SheetTrigger({
+const SheetTrigger = React.forwardRef(function SheetTrigger({
   ...props
-}) {
-  return <SheetPrimitive.Trigger data-slot="sheet-trigger" {...props} />
-}
+}, ref) {
+  return <SheetPrimitive.Trigger ref={ref} data-slot="sheet-trigger" {...props} />
+})
 
-function SheetClose({
+const SheetClose = React.forwardRef(function SheetClose({
   ...props
-}) {
-  return <SheetPrimitive.Close data-slot="sheet-close" {...props} />
-}
+}, ref) {
+  return <SheetPrimitive.Close ref={ref} data-slot="sheet-close" {...props} />
+})
 
 function SheetPortal({
   ...props
@@ -29,12 +29,13 @@ function SheetPortal({
   return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />
 }
 
-function SheetOverlay({
+const SheetOverlay = React.forwardRef(function SheetOverlay({
   className,
   ...props
-}) {
+}, ref) {
   return (
     <SheetPrimitive.Overlay
+      ref={ref}
       data-slot="sheet-overlay"
       className={cn(
         "fixed inset-0 isolate z-50 bg-black/10 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0",
@@ -43,19 +44,20 @@ function SheetOverlay({
       {...props}
     />
   )
-}
+})
 
-function SheetContent({
+const SheetContent = React.forwardRef(function SheetContent({
   className,
   children,
   side = "right",
   showCloseButton = true,
   ...props
-}) {
+}, ref) {
   return (
     <SheetPortal>
       <SheetOverlay />
       <SheetPrimitive.Content
+        ref={ref}
         data-slot="sheet-content"
         className={cn(
           "fixed z-50 flex flex-col gap-4 bg-popover p-4 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none duration-100",
@@ -79,8 +81,7 @@ function SheetContent({
               className="absolute top-2 right-2"
               size="icon-sm"
             >
-              <XClose
-              />
+              <XClose />
               <span className="sr-only">Close</span>
             </Button>
           </SheetPrimitive.Close>
@@ -88,7 +89,7 @@ function SheetContent({
       </SheetPrimitive.Content>
     </SheetPortal>
   )
-}
+})
 
 function SheetHeader({
   className,
@@ -119,25 +120,27 @@ function SheetFooter({
   )
 }
 
-function SheetTitle({
+const SheetTitle = React.forwardRef(function SheetTitle({
   className,
   ...props
-}) {
+}, ref) {
   return (
     <SheetPrimitive.Title
+      ref={ref}
       data-slot="sheet-title"
       className={cn("text-base leading-none font-medium", className)}
       {...props}
     />
   )
-}
+})
 
-function SheetDescription({
+const SheetDescription = React.forwardRef(function SheetDescription({
   className,
   ...props
-}) {
+}, ref) {
   return (
     <SheetPrimitive.Description
+      ref={ref}
       data-slot="sheet-description"
       className={cn(
         "text-sm text-muted-foreground",
@@ -146,7 +149,7 @@ function SheetDescription({
       {...props}
     />
   )
-}
+})
 
 export {
   Sheet,

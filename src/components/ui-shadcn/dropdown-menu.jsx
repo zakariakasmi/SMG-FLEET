@@ -17,35 +17,37 @@ function DropdownMenuPortal({
   )
 }
 
-function DropdownMenuTrigger({
+const DropdownMenuTrigger = React.forwardRef(function DropdownMenuTrigger({
   ...props
-}) {
+}, ref) {
   return (
     <DropdownMenuPrimitive.Trigger
+      ref={ref}
       data-slot="dropdown-menu-trigger"
       {...props}
     />
   )
-}
+})
 
-function DropdownMenuContent({
+const DropdownMenuContent = React.forwardRef(function DropdownMenuContent({
   className,
   align = "start",
   sideOffset = 4,
   ...props
-}) {
+}, ref) {
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
+        ref={ref}
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
         align={align}
-        className={cn("z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[var(--radix-dropdown-menu-trigger-width)] overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95", className )}
+        className={cn("z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[var(--radix-dropdown-menu-trigger-width)] overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95", className)}
         {...props}
       />
     </DropdownMenuPrimitive.Portal>
   )
-}
+})
 
 function DropdownMenuGroup({
   ...props
@@ -53,14 +55,15 @@ function DropdownMenuGroup({
   return <DropdownMenuPrimitive.Group data-slot="dropdown-menu-group" {...props} />
 }
 
-function DropdownMenuItem({
+const DropdownMenuItem = React.forwardRef(function DropdownMenuItem({
   className,
   inset,
   variant = "default",
   ...props
-}) {
+}, ref) {
   return (
     <DropdownMenuPrimitive.Item
+      ref={ref}
       data-slot="dropdown-menu-item"
       data-inset={inset}
       data-variant={variant}
@@ -71,17 +74,18 @@ function DropdownMenuItem({
       {...props}
     />
   )
-}
+})
 
-function DropdownMenuCheckboxItem({
+const DropdownMenuCheckboxItem = React.forwardRef(function DropdownMenuCheckboxItem({
   className,
   children,
   checked,
   inset,
   ...props
-}) {
+}, ref) {
   return (
     <DropdownMenuPrimitive.CheckboxItem
+      ref={ref}
       data-slot="dropdown-menu-checkbox-item"
       data-inset={inset}
       className={cn(
@@ -96,14 +100,13 @@ function DropdownMenuCheckboxItem({
         data-slot="dropdown-menu-checkbox-item-indicator"
       >
         <DropdownMenuPrimitive.ItemIndicator>
-          <Check
-          />
+          <Check />
         </DropdownMenuPrimitive.ItemIndicator>
       </span>
       {children}
     </DropdownMenuPrimitive.CheckboxItem>
   )
-}
+})
 
 function DropdownMenuRadioGroup({
   ...props
@@ -116,14 +119,15 @@ function DropdownMenuRadioGroup({
   )
 }
 
-function DropdownMenuRadioItem({
+const DropdownMenuRadioItem = React.forwardRef(function DropdownMenuRadioItem({
   className,
   children,
   inset,
   ...props
-}) {
+}, ref) {
   return (
     <DropdownMenuPrimitive.RadioItem
+      ref={ref}
       data-slot="dropdown-menu-radio-item"
       data-inset={inset}
       className={cn(
@@ -137,22 +141,22 @@ function DropdownMenuRadioItem({
         data-slot="dropdown-menu-radio-item-indicator"
       >
         <DropdownMenuPrimitive.ItemIndicator>
-          <Check
-          />
+          <Check />
         </DropdownMenuPrimitive.ItemIndicator>
       </span>
       {children}
     </DropdownMenuPrimitive.RadioItem>
   )
-}
+})
 
-function DropdownMenuLabel({
+const DropdownMenuLabel = React.forwardRef(function DropdownMenuLabel({
   className,
   inset,
   ...props
-}) {
+}, ref) {
   return (
     <DropdownMenuPrimitive.Label
+      ref={ref}
       data-slot="dropdown-menu-label"
       data-inset={inset}
       className={cn(
@@ -162,20 +166,21 @@ function DropdownMenuLabel({
       {...props}
     />
   )
-}
+})
 
-function DropdownMenuSeparator({
+const DropdownMenuSeparator = React.forwardRef(function DropdownMenuSeparator({
   className,
   ...props
-}) {
+}, ref) {
   return (
     <DropdownMenuPrimitive.Separator
+      ref={ref}
       data-slot="dropdown-menu-separator"
       className={cn("-mx-1 my-1 h-px bg-border", className)}
       {...props}
     />
   )
-}
+})
 
 function DropdownMenuShortcut({
   className,
@@ -199,14 +204,15 @@ function DropdownMenuSub({
   return <DropdownMenuPrimitive.Sub data-slot="dropdown-menu-sub" {...props} />
 }
 
-function DropdownMenuSubTrigger({
+const DropdownMenuSubTrigger = React.forwardRef(function DropdownMenuSubTrigger({
   className,
   inset,
   children,
   ...props
-}) {
+}, ref) {
   return (
     <DropdownMenuPrimitive.SubTrigger
+      ref={ref}
       data-slot="dropdown-menu-sub-trigger"
       data-inset={inset}
       className={cn(
@@ -219,15 +225,16 @@ function DropdownMenuSubTrigger({
       <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" />
     </DropdownMenuPrimitive.SubTrigger>
   )
-}
+})
 
-function DropdownMenuSubContent({
+const DropdownMenuSubContent = React.forwardRef(function DropdownMenuSubContent({
   className,
   ...props
-}) {
+}, ref) {
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.SubContent
+        ref={ref}
         data-slot="dropdown-menu-sub-content"
         className={cn(
           "z-50 max-h-[min(18rem,var(--radix-dropdown-menu-content-available-height))] min-w-[11rem] overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95",
@@ -237,7 +244,7 @@ function DropdownMenuSubContent({
       />
     </DropdownMenuPrimitive.Portal>
   )
-}
+})
 
 export {
   DropdownMenu,

@@ -128,7 +128,7 @@ export default function VehicleDrawer({ vehicle, isOpen, onClose, onChanged }) {
                 {t('vehicles.editVehicle')}
               </Button>
             )}
-            {can('editCharges') && (
+            {canViewCharges && can('editCharges') && (
               <Button className="sm:flex-1" onClick={() => setEditChargesOpen(true)}>
                 {t('vehicles.editCharges')}
               </Button>

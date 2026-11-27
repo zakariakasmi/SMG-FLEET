@@ -8,21 +8,22 @@ function Popover({
   return <PopoverPrimitive.Root data-slot="popover" {...props} />
 }
 
-function PopoverTrigger({
+const PopoverTrigger = React.forwardRef(function PopoverTrigger({
   ...props
-}) {
-  return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />
-}
+}, ref) {
+  return <PopoverPrimitive.Trigger ref={ref} data-slot="popover-trigger" {...props} />
+})
 
-function PopoverContent({
+const PopoverContent = React.forwardRef(function PopoverContent({
   className,
   align = "center",
   sideOffset = 8,
   ...props
-}) {
+}, ref) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
+        ref={ref}
         data-slot="popover-content"
         align={align}
         sideOffset={sideOffset}
@@ -34,12 +35,12 @@ function PopoverContent({
       />
     </PopoverPrimitive.Portal>
   )
-}
+})
 
-function PopoverAnchor({
+const PopoverAnchor = React.forwardRef(function PopoverAnchor({
   ...props
-}) {
-  return <PopoverPrimitive.Anchor data-slot="popover-anchor" {...props} />
-}
+}, ref) {
+  return <PopoverPrimitive.Anchor ref={ref} data-slot="popover-anchor" {...props} />
+})
 
 export { Popover, PopoverAnchor, PopoverContent, PopoverTrigger }

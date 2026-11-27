@@ -29,6 +29,7 @@ export const STANDARD_USER_ROLE = 'user'
 export type UserRole = typeof ADMIN_ROLE | typeof STANDARD_USER_ROLE
 
 export const PERMISSION_SCOPES = [
+  'dashboard',
   'vehicles',
   'addVehicles',
   'editVehicles',
@@ -44,6 +45,8 @@ export const PERMISSION_SCOPES = [
   'addTachograph',
   'editTachograph',
   'deleteTachograph',
+  'tachographDemands',
+  'addTachographDemands',
   'viewAllTachographDemands',
 ] as const
 

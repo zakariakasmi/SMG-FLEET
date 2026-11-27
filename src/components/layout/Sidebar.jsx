@@ -16,7 +16,7 @@ import {
   Settings01,
 } from '@untitledui/icons'
 import { useAuth } from '../../context/AuthContext'
-import { DEMAND_ACCESS_SCOPES } from '../../constants/permissions'
+import { DEMAND_ACCESS_SCOPES, SETTINGS_ACCESS_SCOPES, getDefaultRoute } from '../../constants/permissions'
 import { TACHO_ALERTS_CHANGED_EVENT, tachographApi } from '../../services/api'
 
 const SF_PROPS = { strokeWidth: 1.75, fill: 'none' }
@@ -88,7 +88,7 @@ export default function Sidebar({ isOpen, onClose }) {
   }, [isTachoRoute])
 
   const navItems = [
-    { icon: LayoutGrid01, label: t('sidebar.dashboard'), path: '/' },
+    { icon: LayoutGrid01, label: t('sidebar.dashboard'), path: '/', scope: 'dashboard' },
     { icon: Truck01, label: t('sidebar.vehicles'), path: '/vehicles', scope: 'vehicles' },
     { icon: Download01, label: t('sidebar.import'), path: '/import', scope: 'import' },
     { icon: Upload01, label: t('sidebar.export'), path: '/export', scope: 'export' },
@@ -137,17 +137,17 @@ export default function Sidebar({ isOpen, onClose }) {
     })
 
   const navLinkClass = (active) =>
-    `flex items-center gap-3 rounded-md px-3 py-2.5 text-[15px] font-semibold transition-colors ${
+    `flex items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] font-semibold transition-all ${
       active
-        ? 'bg-primary/10 text-primary hover:bg-primary/15'
+        ? 'bg-brand text-brand-foreground shadow-sm hover:bg-brand/95'
         : 'text-muted-foreground hover:bg-muted hover:text-foreground'
     }`
 
   const subNavLinkClass = (active) =>
-    `flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[14px] font-medium transition-colors ${
+    `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] transition-all ${
       active
-        ? 'bg-primary/10 text-primary font-semibold hover:bg-primary/15'
-        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+        ? 'bg-brand text-brand-foreground font-semibold shadow-sm hover:bg-brand/95'
+        : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground'
     }`
 
   const isSettingsActive =
@@ -170,7 +170,7 @@ export default function Sidebar({ isOpen, onClose }) {
         `}
       >
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
-          <Link to="/" className="flex items-center gap-2.5 text-[17px] font-semibold text-card-foreground">
+          <Link to={getDefaultRoute(can)} onClick={onClose} className="flex items-center gap-2.5 text-[17px] font-semibold text-card-foreground">
             <img src="/logo.png" alt="SMG Fleet" className="h-7 w-7 rounded-md" />
             <span>SMG Fleet</span>
           </Link>
@@ -206,17 +206,24 @@ export default function Sidebar({ isOpen, onClose }) {
                           setTachoOpen(true)
                           onClose()
                         }}
-                        className={`flex flex-1 items-center gap-3 rounded-md px-3 py-2.5 text-[15px] font-semibold transition-colors ${
-                          groupActive
-                            ? 'text-primary hover:bg-primary/10'
-                            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                        aria-current={groupActive && !tachoOpen ? 'page' : undefined}
+                        className={`flex flex-1 items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] font-semibold transition-all ${
+                          groupActive && !tachoOpen
+                            ? 'bg-brand text-brand-foreground shadow-sm hover:bg-brand/95'
+                            : groupActive
+                              ? 'bg-brand/10 text-brand hover:bg-brand/15'
+                              : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                         }`}
                       >
                         <Icon {...SF_PROPS} className="h-5 w-5" />
                         <span className="flex-1">{item.label}</span>
                         {!tachoOpen && totalGroupAlerts > 0 && (
                           <span
-                            className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] font-semibold leading-none text-destructive-foreground tabular-nums"
+                            className={`inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full px-1.5 text-[11px] font-semibold leading-none tabular-nums ${
+                              groupActive
+                                ? 'bg-white text-destructive'
+                                : 'bg-destructive text-destructive-foreground'
+                            }`}
                             title={t('tachograph.notifications')}
                           >
                             {totalGroupAlerts > 99 ? '99+' : totalGroupAlerts}
@@ -253,6 +260,7 @@ export default function Sidebar({ isOpen, onClose }) {
                               key={child.path}
                               to={child.path}
                               onClick={onClose}
+                              aria-current={childActive ? 'page' : undefined}
                               className={subNavLinkClass(childActive)}
                             >
                               <ChildIcon {...SF_PROPS} className="h-4 w-4 shrink-0" />
@@ -260,7 +268,11 @@ export default function Sidebar({ isOpen, onClose }) {
                               {badgeCount > 0 && (
                                 <span
                                   title={child.badgeTitle}
-                                  className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] font-semibold leading-none text-destructive-foreground tabular-nums"
+                                  className={`inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full px-1.5 text-[11px] font-semibold leading-none tabular-nums ${
+                                    childActive
+                                      ? 'bg-white text-destructive'
+                                      : 'bg-destructive text-destructive-foreground'
+                                  }`}
                                 >
                                   {badgeCount > 99 ? '99+' : badgeCount}
                                 </span>
@@ -283,6 +295,7 @@ export default function Sidebar({ isOpen, onClose }) {
                   key={item.path}
                   to={item.path}
                   onClick={onClose}
+                  aria-current={isActive ? 'page' : undefined}
                   className={navLinkClass(isActive)}
                 >
                   <Icon {...SF_PROPS} className="h-5 w-5" />
@@ -292,12 +305,13 @@ export default function Sidebar({ isOpen, onClose }) {
             })}
           </div>
 
-          {isAdmin && (
+          {SETTINGS_ACCESS_SCOPES.some((s) => can(s)) && (
             <>
               <div className="my-3 h-px bg-border" />
               <Link
                 to="/settings"
                 onClick={onClose}
+                aria-current={isSettingsActive ? 'page' : undefined}
                 className={navLinkClass(isSettingsActive)}
               >
                 <Settings01 {...SF_PROPS} className="h-5 w-5" />
@@ -312,7 +326,12 @@ export default function Sidebar({ isOpen, onClose }) {
             <Link
               to="/settings/account"
               onClick={onClose}
-              className="flex items-center gap-3 rounded-md bg-muted/60 px-3 py-2 transition-colors hover:bg-muted"
+              aria-current={location.pathname === '/settings/account' ? 'page' : undefined}
+              className={`flex items-center gap-3 rounded-lg px-3 py-2 transition-colors ${
+                location.pathname === '/settings/account'
+                  ? 'bg-brand/15 ring-1 ring-brand/40'
+                  : 'bg-muted/60 hover:bg-muted'
+              }`}
             >
               <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-brand text-[15px] font-semibold text-brand-foreground">
                 {(user.display_name || user.username || '?').charAt(0).toUpperCase()}

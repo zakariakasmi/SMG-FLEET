@@ -10,13 +10,13 @@ function AlertDialog({
   return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
 }
 
-function AlertDialogTrigger({
+const AlertDialogTrigger = React.forwardRef(function AlertDialogTrigger({
   ...props
-}) {
+}, ref) {
   return (
-    <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />
+    <AlertDialogPrimitive.Trigger ref={ref} data-slot="alert-dialog-trigger" {...props} />
   )
-}
+})
 
 function AlertDialogPortal({
   ...props
@@ -43,15 +43,16 @@ const AlertDialogOverlay = React.forwardRef(function AlertDialogOverlay({
   )
 })
 
-function AlertDialogContent({
+const AlertDialogContent = React.forwardRef(function AlertDialogContent({
   className,
   size = "default",
   ...props
-}) {
+}, ref) {
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Content
+        ref={ref}
         data-slot="alert-dialog-content"
         data-size={size}
         className={cn(
@@ -62,7 +63,7 @@ function AlertDialogContent({
       />
     </AlertDialogPortal>
   )
-}
+})
 
 function AlertDialogHeader({
   className,
@@ -112,12 +113,13 @@ function AlertDialogMedia({
   )
 }
 
-function AlertDialogTitle({
+const AlertDialogTitle = React.forwardRef(function AlertDialogTitle({
   className,
   ...props
-}) {
+}, ref) {
   return (
     <AlertDialogPrimitive.Title
+      ref={ref}
       data-slot="alert-dialog-title"
       className={cn(
         "text-base font-semibold tracking-tight",
@@ -126,14 +128,15 @@ function AlertDialogTitle({
       {...props}
     />
   )
-}
+})
 
-function AlertDialogDescription({
+const AlertDialogDescription = React.forwardRef(function AlertDialogDescription({
   className,
   ...props
-}) {
+}, ref) {
   return (
     <AlertDialogPrimitive.Description
+      ref={ref}
       data-slot="alert-dialog-description"
       className={cn(
         "text-sm text-balance text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
@@ -142,41 +145,43 @@ function AlertDialogDescription({
       {...props}
     />
   )
-}
+})
 
-function AlertDialogAction({
+const AlertDialogAction = React.forwardRef(function AlertDialogAction({
   className,
   variant = "default",
   size = "default",
   ...props
-}) {
+}, ref) {
   return (
     <Button variant={variant} size={size} asChild>
       <AlertDialogPrimitive.Action
+        ref={ref}
         data-slot="alert-dialog-action"
         className={cn(className)}
         {...props}
       />
     </Button>
   )
-}
+})
 
-function AlertDialogCancel({
+const AlertDialogCancel = React.forwardRef(function AlertDialogCancel({
   className,
   variant = "outline",
   size = "default",
   ...props
-}) {
+}, ref) {
   return (
     <Button variant={variant} size={size} asChild>
       <AlertDialogPrimitive.Cancel
+        ref={ref}
         data-slot="alert-dialog-cancel"
         className={cn(className)}
         {...props}
       />
     </Button>
   )
-}
+})
 
 export {
   AlertDialog,

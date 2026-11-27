@@ -7,7 +7,11 @@ import { useToast } from '../../context/ToastContext'
 import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
 import { useUnsaved } from '../../components/ui/UnsavedChangesGuard'
-import { ALL_PERMISSION_KEYS, PERMISSION_LABELS } from '../../constants/permissions'
+import {
+  ALL_PERMISSION_KEYS,
+  normalizePermissions,
+  summarizePermissions,
+} from '../../constants/permissions'
 import PermissionPicker from '../../components/settings/PermissionPicker'
 import { isValidEmail } from '../../lib/utils'
 
@@ -43,21 +47,11 @@ export default function AddUser() {
 
   const isAdminForm = form.role === 'admin'
 
-  const togglePermission = (key) => {
-    const CHARGE_SUB_KEYS = ['addCharges', 'editCharges', 'deleteCharges']
-    setForm((prev) => {
-      const has = prev.permissions.includes(key)
-      let next
-      if (has) {
-        next = prev.permissions.filter((k) => k !== key && (key !== 'charges' || !CHARGE_SUB_KEYS.includes(k)))
-      } else {
-        next = [...prev.permissions, key]
-        if (CHARGE_SUB_KEYS.includes(key) && !next.includes('charges')) {
-          next.push('charges')
-        }
-      }
-      return { ...prev, permissions: next }
-    })
+  const setPermissions = (permissions) => {
+    setForm((prev) => ({
+      ...prev,
+      permissions: normalizePermissions(permissions),
+    }))
   }
 
   const goNext = () => {
@@ -79,7 +73,7 @@ export default function AddUser() {
   }
 
   const handleSave = async () => {
-    const permissions = isAdminForm ? ALL_PERMISSION_KEYS : form.permissions
+    const permissions = isAdminForm ? ALL_PERMISSION_KEYS : normalizePermissions(form.permissions)
     try {
       setSaving(true)
       await usersApi.create({
@@ -219,41 +213,69 @@ export default function AddUser() {
             ) : (
               <PermissionPicker
                 value={form.permissions}
-                onToggle={togglePermission}
-                className="grid-cols-1 lg:grid-cols-3"
+                onChange={setPermissions}
               />
             )}
           </div>
         )}
 
         {/* Step 3 — Review */}
-        {step === 3 && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {[
-              { label: t('settings.email'), value: form.email.trim() },
-              { label: t('settings.displayName'), value: form.display_name.trim() || '—' },
-              { label: t('settings.role'), value: t(isAdminForm ? 'settings.roleAdmin' : 'settings.roleUser') },
-              {
-                label: t('settings.permissions'),
-                value: isAdminForm
-                  ? t('settings.adminFullAccess')
-                  : [...form.permissions]
-                      .filter((k) => PERMISSION_LABELS[k])
-                      .map((k) => t(PERMISSION_LABELS[k]))
-                      .join(', '),
-              },
-            ].map((row) => (
-              <div key={row.label} className="rounded-lg px-5 py-4 border border-border">
-                <p className="text-xs font-medium uppercase tracking-wide mb-1 text-muted-foreground">
-                  {row.label}
-                </p>
-                <p className="text-base break-words text-foreground">
-                  {row.value}
-                </p>
+        {step === 3 && (() => {
+          const summary = summarizePermissions(form.permissions, t)
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {[
+                  { label: t('settings.email'), value: form.email.trim() },
+                  { label: t('settings.displayName'), value: form.display_name.trim() || '—' },
+                  { label: t('settings.role'), value: t(isAdminForm ? 'settings.roleAdmin' : 'settings.roleUser') },
+                ].map((row) => (
+                  <div key={row.label} className="rounded-lg px-5 py-4 border border-border">
+                    <p className="text-xs font-medium uppercase tracking-wide mb-1 text-muted-foreground">
+                      {row.label}
+                    </p>
+                    <p className="text-base font-medium break-words text-foreground">
+                      {row.value}
+                    </p>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        )}
+
+              <div className="rounded-lg px-5 py-4 border border-border">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {t('settings.permissions')}
+                  </p>
+                  {!isAdminForm && (
+                    <span className="text-xs font-medium tabular-nums text-muted-foreground">
+                      {(summary.presetLabel || t('settings.customProfile'))} · {summary.count}/{summary.total}
+                    </span>
+                  )}
+                </div>
+
+                {isAdminForm ? (
+                  <p className="text-sm text-foreground">{t('settings.adminFullAccess')}</p>
+                ) : summary.modules.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">{t('settings.noPermissions')}</p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {summary.modules.map((mod) => (
+                      <div
+                        key={mod.id}
+                        className="rounded-md border border-border/80 bg-muted/25 px-3 py-2"
+                      >
+                        <p className="text-[13px] font-semibold text-foreground">{mod.label}</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {mod.capabilities.join(' · ')}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        })()}
 
         {/* Footer actions */}
         <div className="flex flex-wrap items-center gap-3 pt-8 mt-10 border-t border-border">

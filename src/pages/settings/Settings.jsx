@@ -15,7 +15,10 @@ import {
 import { useToast } from '../../context/ToastContext'
 import { useAuth } from '../../context/AuthContext'
 import { useUnsaved } from '../../components/ui/UnsavedChangesGuard'
-import { ALL_PERMISSION_KEYS } from '../../constants/permissions'
+import {
+  ALL_PERMISSION_KEYS,
+  normalizePermissions,
+} from '../../constants/permissions'
 import { isValidEmail } from '../../lib/utils'
 import { PageSpinner } from '../../components/ui/Spinner'
 import TachographSuppliersTab from './TachographSuppliersTab'
@@ -43,6 +46,7 @@ import {
 } from '../../components/ui-shadcn/context-menu'
 import Modal from '../../components/ui/Modal'
 import PermissionPicker from '../../components/settings/PermissionPicker'
+import UserRolesTable from '../../components/settings/UserRolesTable'
 
 function useFormDirty(active, value, baseline) {
   const { setDirty } = useUnsaved()
@@ -55,26 +59,30 @@ function useFormDirty(active, value, baseline) {
 function RowActions({ onEdit, onDelete, t }) {
   return (
     <div className="flex items-center justify-end gap-1">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={onEdit}
-        aria-label={t('common.edit')}
-        title={t('common.edit')}
-        className="text-muted-foreground hover:text-foreground"
-      >
-        <Edit />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={onDelete}
-        aria-label={t('common.delete')}
-        title={t('common.delete')}
-        className="text-muted-foreground hover:text-destructive"
-      >
-        <Trash2 />
-      </Button>
+      {onEdit && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={onEdit}
+          aria-label={t('common.edit')}
+          title={t('common.edit')}
+          className="text-muted-foreground hover:text-foreground"
+        >
+          <Edit />
+        </Button>
+      )}
+      {onDelete && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={onDelete}
+          aria-label={t('common.delete')}
+          title={t('common.delete')}
+          className="text-muted-foreground hover:text-destructive"
+        >
+          <Trash2 />
+        </Button>
+      )}
     </div>
   )
 }
@@ -186,7 +194,7 @@ function UsersTab({ t }) {
   const [saving, setSaving] = useState(false)
   const { showToast } = useToast()
   const { markSaved } = useUnsaved()
-  const { user: currentUser } = useAuth()
+  const { user: currentUser, login: refreshSession } = useAuth()
   const navigate = useNavigate()
 
   const adminCount = users.filter((u) => u.role === 'admin').length
@@ -214,28 +222,18 @@ function UsersTab({ t }) {
       password: '',
       display_name: u.display_name || '',
       role: u.role,
-      permissions: u.role === 'admin' ? [...allPermissions] : (Array.isArray(u.permissions) ? [...u.permissions] : []),
+      permissions: u.role === 'admin' ? [...allPermissions] : normalizePermissions(u.permissions),
     }
     setForm(next)
     setBaseline(next)
     setDialogOpen(true)
   }
 
-  const togglePermission = (key) => {
-    const CHARGE_SUB_KEYS = ['addCharges', 'editCharges', 'deleteCharges']
-    setForm((prev) => {
-      const has = prev.permissions.includes(key)
-      let next
-      if (has) {
-        next = prev.permissions.filter((k) => k !== key && (key !== 'charges' || !CHARGE_SUB_KEYS.includes(k)))
-      } else {
-        next = [...prev.permissions, key]
-        if (CHARGE_SUB_KEYS.includes(key) && !next.includes('charges')) {
-          next.push('charges')
-        }
-      }
-      return { ...prev, permissions: next }
-    })
+  const setPermissions = (permissions) => {
+    setForm((prev) => ({
+      ...prev,
+      permissions: normalizePermissions(permissions),
+    }))
   }
 
   const handleSave = async () => {
@@ -251,13 +249,16 @@ function UsersTab({ t }) {
       showToast(t('settings.lastAdminWarning'), 'error')
       return
     }
-    const permissions = isAdminForm ? allPermissions : form.permissions
+    const permissions = isAdminForm ? allPermissions : normalizePermissions(form.permissions)
     try {
       setSaving(true)
       if (current) {
         const updates = { display_name: form.display_name.trim(), role: form.role, permissions }
         if (form.password.trim()) updates.password = form.password
-        await usersApi.update(current.id, updates)
+        const updated = await usersApi.update(current.id, updates)
+        if (isSelf && updated) {
+          refreshSession(updated)
+        }
       } else {
         await usersApi.create({ email: form.email.trim(), password: form.password, display_name: form.display_name.trim(), role: form.role, permissions })
       }
@@ -295,103 +296,16 @@ function UsersTab({ t }) {
 
   const isSelf = current && Number(current.id) === Number(currentUser?.id)
 
-  const initials = (u) => {
-    const name = (u.display_name || '').trim()
-    if (name) return name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
-    return ((u.email || u.username || '?')[0] || '?').toUpperCase()
-  }
-
-  const roleLabel = (role) => t(role === 'admin' ? 'settings.roleAdmin' : 'settings.roleUser')
-  const caption = (u) =>
-    u.role === 'admin'
-      ? t('settings.fullAccess')
-      : t('settings.permCount', { count: Array.isArray(u.permissions) ? u.permissions.length : 0 })
-
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <span className="text-sm text-muted-foreground">
-          {t('settings.userCount', { count: users.length })}
-        </span>
-        <Button size="sm" onClick={openAdd}>
-          <Plus data-icon="inline-start" />
-          {t('settings.addUser')}
-        </Button>
-      </div>
-
-      {users.length === 0 ? (
-        <ItemsEmpty t={t} label={t('settings.noUsers')} />
-      ) : (
-        <Card>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-72">{t('settings.email')}</TableHead>
-                <TableHead className="hidden md:table-cell">{t('settings.access')}</TableHead>
-                <TableHead>{t('settings.role')}</TableHead>
-                <TableHead className="w-12 text-right" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {users.map((u) => {
-                const self = Number(u.id) === Number(currentUser?.id)
-                const admin = u.role === 'admin'
-                const label = (u.display_name || '').trim() || u.email || u.username || '—'
-                return (
-                  <ContextMenu key={u.id} modal={false}>
-                    <ContextMenuTrigger asChild>
-                      <TableRow>
-                        <TableCell>
-                          <div className="flex items-center gap-3">
-                            <Avatar className="size-9">
-                              <AvatarFallback className="bg-brand font-semibold text-brand-foreground">
-                                {initials(u)}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div className="flex min-w-0 items-center gap-2">
-                              <span className="truncate font-medium">
-                                {label}
-                              </span>
-                              {self && <Badge variant="outline">{t('settings.you')}</Badge>}
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell className="hidden md:table-cell">
-                          <span className="text-sm text-muted-foreground">{caption(u)}</span>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={admin ? 'default' : 'secondary'}>{roleLabel(u.role)}</Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex justify-end">
-                            <RowActions
-                              onEdit={() => openEdit(u)}
-                              onDelete={() => requestDelete(u)}
-                              t={t}
-                            />
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    </ContextMenuTrigger>
-                    <ContextMenuContent className="w-48">
-                      <ContextMenuLabel className="truncate">{label}</ContextMenuLabel>
-                      <ContextMenuSeparator />
-                      <ContextMenuItem onSelect={() => openEdit(u)}>
-                        <Edit />
-                        {t('common.edit')}
-                      </ContextMenuItem>
-                      <ContextMenuItem variant="destructive" onSelect={() => requestDelete(u)}>
-                        <Trash2 />
-                        {t('common.delete')}
-                      </ContextMenuItem>
-                    </ContextMenuContent>
-                  </ContextMenu>
-                )
-              })}
-            </TableBody>
-          </Table>
-        </Card>
-      )}
+      <UserRolesTable
+        users={users}
+        currentUserId={currentUser?.id}
+        onAdd={openAdd}
+        onEdit={openEdit}
+        onDelete={requestDelete}
+        t={t}
+      />
 
       <Modal
         isOpen={dialogOpen}
@@ -465,22 +379,13 @@ function UsersTab({ t }) {
           <Separator />
 
           <div className="grid gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <Label>{t('settings.permissions')}</Label>
-              {!isAdminForm && (
-                <span className="text-[12px] font-medium tabular-nums text-muted-foreground">
-                  {form.permissions.filter((key) => ALL_PERMISSION_KEYS.includes(key)).length}
-                  {' / '}
-                  {ALL_PERMISSION_KEYS.length}
-                </span>
-              )}
-            </div>
+            <Label>{t('settings.permissions')}</Label>
             {isAdminForm ? (
               <p className="rounded-lg border border-border bg-muted/50 p-3 text-sm text-muted-foreground">
                 {t('settings.adminFullAccess')}
               </p>
             ) : (
-              <PermissionPicker value={form.permissions} onToggle={togglePermission} />
+              <PermissionPicker value={form.permissions} onChange={setPermissions} />
             )}
           </div>
         </div>
@@ -490,7 +395,7 @@ function UsersTab({ t }) {
         open={deleteOpen}
         onOpenChange={(o) => { if (!o) setDeleteOpen(false) }}
         title={t('settings.deleteUser')}
-        message={t('settings.deleteUserConfirm', { name: current?.username })}
+        message={t('settings.deleteUserConfirm', { name: current?.display_name || current?.email || current?.username })}
         onConfirm={handleDelete}
         t={t}
       />
@@ -1014,6 +919,11 @@ function slugifyItemCode(name) {
 // are derived automatically, and interval/certificate keep their DB defaults
 // (existing rows keep the values they already have).
 function TachographItemsTab({ t }) {
+  const { isAdmin, can } = useAuth()
+  const canCreate = isAdmin || can('addTachograph') || can('manageTypes')
+  const canEdit = isAdmin || can('editTachograph') || can('manageTypes')
+  const canDelete = isAdmin || can('deleteTachograph') || can('manageTypes')
+
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(false)
@@ -1121,10 +1031,12 @@ function TachographItemsTab({ t }) {
         <span className="text-sm text-muted-foreground">
           {t('settings.itemCount', { count: items.length })}
         </span>
-        <Button size="sm" onClick={openAdd}>
-          <Plus data-icon="inline-start" />
-          {t('common.create')}
-        </Button>
+        {canCreate && (
+          <Button size="sm" onClick={openAdd}>
+            <Plus data-icon="inline-start" />
+            {t('common.create')}
+          </Button>
+        )}
       </div>
 
       {items.length === 0 ? (
@@ -1136,7 +1048,7 @@ function TachographItemsTab({ t }) {
               <TableRow>
                 <TableHead>{t('settings.tachoItemLabel')}</TableHead>
                 <TableHead className="text-right">{t('settings.tachoItemUsage')}</TableHead>
-                <TableHead className="text-right">{t('common.actions')}</TableHead>
+                {(canEdit || canDelete) && <TableHead className="text-right">{t('common.actions')}</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1157,27 +1069,35 @@ function TachographItemsTab({ t }) {
                           {item.operationCount}
                         </span>
                       </TableCell>
-                      <TableCell className="text-right">
-                        <RowActions
-                          onEdit={() => openEdit(item)}
-                          onDelete={() => { setCurrent(item); setDeleteOpen(true) }}
-                          t={t}
-                        />
-                      </TableCell>
+                      {(canEdit || canDelete) && (
+                        <TableCell className="text-right">
+                          <RowActions
+                            onEdit={canEdit ? () => openEdit(item) : undefined}
+                            onDelete={canDelete ? () => { setCurrent(item); setDeleteOpen(true) } : undefined}
+                            t={t}
+                          />
+                        </TableCell>
+                      )}
                     </TableRow>
                   </ContextMenuTrigger>
-                  <ContextMenuContent className="w-48">
-                    <ContextMenuLabel className="truncate">{item.name_fr || item.name_en}</ContextMenuLabel>
-                    <ContextMenuSeparator />
-                    <ContextMenuItem onSelect={() => openEdit(item)}>
-                      <Edit />
-                      {t('common.edit')}
-                    </ContextMenuItem>
-                    <ContextMenuItem variant="destructive" onSelect={() => { setCurrent(item); setDeleteOpen(true) }}>
-                      <Trash2 />
-                      {t('common.delete')}
-                    </ContextMenuItem>
-                  </ContextMenuContent>
+                  {(canEdit || canDelete) && (
+                    <ContextMenuContent className="w-48">
+                      <ContextMenuLabel className="truncate">{item.name_fr || item.name_en}</ContextMenuLabel>
+                      <ContextMenuSeparator />
+                      {canEdit && (
+                        <ContextMenuItem onSelect={() => openEdit(item)}>
+                          <Edit />
+                          {t('common.edit')}
+                        </ContextMenuItem>
+                      )}
+                      {canDelete && (
+                        <ContextMenuItem variant="destructive" onSelect={() => { setCurrent(item); setDeleteOpen(true) }}>
+                          <Trash2 />
+                          {t('common.delete')}
+                        </ContextMenuItem>
+                      )}
+                    </ContextMenuContent>
+                  )}
                 </ContextMenu>
               ))}
             </TableBody>
@@ -1263,10 +1183,10 @@ function TachographSettingsTab({ t }) {
                 if (subTab !== tab.id) showGuard(() => setSubTab(tab.id))
               }}
               className={cn(
-                'inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors sm:flex-none',
+                'inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-semibold transition-all sm:flex-none',
                 active
-                  ? 'bg-background text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
+                  ? 'bg-brand text-brand-foreground shadow-sm'
+                  : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
               )}
             >
               <Icon className="size-4 shrink-0" />
@@ -1451,7 +1371,6 @@ export default function Settings({ initialTab }) {
   const { t } = useTranslation()
   const { isAdmin, can } = useAuth()
   const { showGuard } = useUnsaved()
-  const [activeTab, setActiveTab] = useState(initialTab || 'account')
 
   const canSeeAdminTabs = isAdmin || can('manageTypes')
 
@@ -1471,6 +1390,14 @@ export default function Settings({ initialTab }) {
     ...(canSeeAdminTabs || can('addTachograph') || can('editTachograph') ? ['tachograph'] : []),
   ]
   const tabKeys = [...adminKeys, 'account']
+  const defaultTab = initialTab || adminKeys[0] || 'account'
+
+  const [activeTab, setActiveTab] = useState(defaultTab)
+
+  useEffect(() => {
+    setActiveTab(initialTab || adminKeys[0] || 'account')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTab])
 
   const effectiveTab = tabKeys.includes(activeTab) ? activeTab : (tabKeys[0] || 'account')
   const meta = TAB_META[effectiveTab]
@@ -1482,10 +1409,11 @@ export default function Settings({ initialTab }) {
       <button
         type="button"
         onClick={() => showGuard(() => setActiveTab(tab))}
+        aria-current={active ? 'page' : undefined}
         className={cn(
-          'flex w-full items-start justify-start gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium leading-snug transition-colors',
+          'flex w-full items-start justify-start gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold leading-snug transition-all',
           active
-            ? 'bg-primary/10 text-primary'
+            ? 'bg-brand text-brand-foreground shadow-sm'
             : 'text-muted-foreground hover:bg-muted hover:text-foreground'
         )}
       >

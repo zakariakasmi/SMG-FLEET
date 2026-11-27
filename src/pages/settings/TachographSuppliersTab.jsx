@@ -66,6 +66,8 @@ export default function TachographSuppliersTab() {
   const [priceDrafts, setPriceDrafts] = useState({})
   const [priceBaseline, setPriceBaseline] = useState({})
   const [savingPrices, setSavingPrices] = useState(false)
+  const [newArticleName, setNewArticleName] = useState('')
+  const [creatingArticle, setCreatingArticle] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -232,6 +234,55 @@ export default function TachographSuppliersTab() {
       showToast(t('tachograph.supplierPricesSaveFailed'), 'error')
     } finally {
       setSavingPrices(false)
+    }
+  }
+
+  const handleQuickAddArticle = async () => {
+    const trimmed = newArticleName.trim()
+    if (!trimmed || creatingArticle) return
+
+    const existing = operationTypes.find(
+      (ty) =>
+        String(ty.name_fr || '').trim().toLowerCase() === trimmed.toLowerCase() ||
+        String(ty.name_en || '').trim().toLowerCase() === trimmed.toLowerCase()
+    )
+    if (existing) {
+      setNewArticleName('')
+      return
+    }
+
+    try {
+      setCreatingArticle(true)
+      const taken = new Set(operationTypes.map((ty) => ty.code))
+      const base =
+        trimmed
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 40) || 'operation'
+      let code = base
+      let suffix = 2
+      while (taken.has(code)) code = `${base}_${suffix++}`
+
+      const created = await tachographApi.createOperationType({
+        code,
+        name_fr: trimmed,
+        name_en: trimmed,
+        default_interval_months: null,
+        requires_certificate: false,
+        sort_order: operationTypes.reduce((max, ty) => Math.max(max, Number(ty.sort_order) || 0), 0) + 10,
+      })
+      setOperationTypes((prev) => [...prev, created])
+      setPriceDrafts((prev) => ({ ...prev, [created.id]: { price: '', notes: '' } }))
+      setNewArticleName('')
+      showToast(t('tachograph.articleCreated', { name: trimmed }), 'success')
+    } catch (e) {
+      console.error('Error creating tachograph article:', e)
+      showToast(e?.message || t('tachograph.articleCreateFailed'), 'error')
+    } finally {
+      setCreatingArticle(false)
     }
   }
 
@@ -640,6 +691,33 @@ export default function TachographSuppliersTab() {
                 </div>
               )
             })}
+          </div>
+        )}
+        {canManagePrices && (
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="flex-1">
+              <Input
+                value={newArticleName}
+                onChange={(e) => setNewArticleName(e.target.value)}
+                placeholder={t('tachograph.newArticlePlaceholder')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    handleQuickAddArticle()
+                  }
+                }}
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleQuickAddArticle}
+              loading={creatingArticle}
+              disabled={!newArticleName.trim() || creatingArticle}
+            >
+              <Plus {...SF} className="h-4 w-4" />
+              {t('settings.addTachographItem')}
+            </Button>
           </div>
         )}
       </Modal>

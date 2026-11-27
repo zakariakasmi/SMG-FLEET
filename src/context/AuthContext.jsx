@@ -2,7 +2,7 @@ import { createContext, useContext, useState, useEffect, useCallback, useRef } f
 import { supabase } from '../services/supabase'
 import { usersApi } from '../services/api'
 import { isSessionExpired } from '../hooks/useInactivityTimeout'
-import { READ_ONLY_SCOPES } from '../constants/permissions'
+import { PERMISSION_PARENT } from '../constants/permissions'
 
 const AuthContext = createContext(null)
 
@@ -13,6 +13,7 @@ export function AuthProvider({ children }) {
 
   const applyUserFromSession = useCallback(async (session) => {
     if (!session?.user) {
+      appliedRef.current = null
       setUser(null)
       return
     }
@@ -22,8 +23,10 @@ export function AuthProvider({ children }) {
     try {
       const profile = await usersApi.getByAuthId(authId)
       setUser(profile)
+      if (!profile) appliedRef.current = null
     } catch (e) {
       console.error('Failed to load user profile', e)
+      appliedRef.current = null
       setUser(null)
     }
   }, [])
@@ -57,6 +60,9 @@ export function AuthProvider({ children }) {
   }, [applyUserFromSession])
 
   const login = (userData) => {
+    if (userData?.auth_id) {
+      appliedRef.current = userData.auth_id
+    }
     setUser(userData)
     localStorage.setItem('lastActivity', String(Date.now()))
   }
@@ -74,10 +80,10 @@ export function AuthProvider({ children }) {
     if (!user) return false
     if (user.role === 'admin') return true
     if (!scope) return true
-    if (READ_ONLY_SCOPES.includes(scope)) return true
     const perms = Array.isArray(user.permissions) ? user.permissions : []
-    if (scope === 'addCharges' || scope === 'editCharges' || scope === 'deleteCharges') {
-      return perms.includes('charges') && perms.includes(scope)
+    const parentScope = PERMISSION_PARENT[scope]
+    if (parentScope && !perms.includes(parentScope)) {
+      return false
     }
     return perms.includes(scope)
   }

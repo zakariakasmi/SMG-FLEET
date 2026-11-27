@@ -97,16 +97,23 @@ export default function TachographDemands() {
   // own demands. Operations users keep the same abilities through their
   // operations scopes, since turning a demand into an operation is done here.
   const canCreate = can('addTachographDemands') || can('addTachograph')
-  const canEdit = can('addTachographDemands') || can('editTachograph')
-  const canDelete = can('addTachographDemands') || can('deleteTachograph')
+  const canEditAny = can('editTachograph')
+  const canDeleteAny = can('deleteTachograph')
+  const canManageOwnDemand = can('addTachographDemands')
   // Logging the operation itself stays an operations-book action: a requester
   // must never be handed the operations page.
   const canCreateOperation = can('addTachograph')
   // Fleet manager: sees every demand. Everyone else only sees their own.
   const canViewAll = can('viewAllTachographDemands')
-  // The requester is anyone allowed to raise a demand: they mark it "Traité"
-  // once the operation is logged. The fleet manager finalises it "Terminé".
-  const canMarkDone = canCreate || canEdit
+
+  const isDemandOwner = (row) => Boolean(user?.auth_id && row?.created_by === user.auth_id)
+  const canEditRow = (row) => canEditAny || (canManageOwnDemand && isDemandOwner(row))
+  const canDeleteRow = (row) => canDeleteAny || (canManageOwnDemand && isDemandOwner(row))
+  // Requesters can mark their own demand "Traité"; operations users can also mark it.
+  const canMarkDoneRow = (row) => canEditAny || canCreateOperation || (canManageOwnDemand && isDemandOwner(row))
+  // Fleet manager or operations editor finalises it "Terminé" (if allowed by RLS).
+  const canMarkClosedRow = (row) =>
+    canEditAny || (canViewAll && (canCreateOperation || (canManageOwnDemand && isDemandOwner(row))))
 
   const [rows, setRows] = useState([])
   const [vehicles, setVehicles] = useState([])
@@ -537,11 +544,16 @@ export default function TachographDemands() {
       },
     ]
 
-    if (canEdit || (canCreateOperation && !row.operation_id) || (currentStatus === 'open' && canMarkDone) || (currentStatus === 'done' && canEdit)) {
+    const rowCanEdit = canEditRow(row)
+    const rowCanDelete = canDeleteRow(row)
+    const rowCanMarkDone = currentStatus === 'open' && canMarkDoneRow(row)
+    const rowCanMarkClosed = currentStatus === 'done' && canMarkClosedRow(row)
+
+    if (rowCanEdit || (canCreateOperation && !row.operation_id) || rowCanMarkDone || rowCanMarkClosed) {
       actions.push({ type: 'separator' })
     }
 
-    if (canEdit) {
+    if (rowCanEdit) {
       actions.push({
         id: 'edit',
         label: t('common.edit'),
@@ -561,7 +573,7 @@ export default function TachographDemands() {
       })
     }
 
-    if (currentStatus === 'open' && canMarkDone) {
+    if (rowCanMarkDone) {
       actions.push({
         id: 'mark-done',
         label: t('tachograph.demandMarkDone'),
@@ -570,7 +582,7 @@ export default function TachographDemands() {
       })
     }
 
-    if (currentStatus === 'done' && canEdit) {
+    if (rowCanMarkClosed) {
       actions.push({
         id: 'mark-closed',
         label: t('tachograph.demandMarkClosed'),
@@ -579,7 +591,7 @@ export default function TachographDemands() {
       })
     }
 
-    if (canDelete) {
+    if (rowCanDelete) {
       actions.push({ type: 'separator' })
       actions.push({
         id: 'delete',
@@ -703,14 +715,20 @@ export default function TachographDemands() {
                   type="button"
                   onClick={() => setStatus(option.value)}
                   aria-pressed={active}
-                  className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                  className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
                     active
-                      ? 'bg-background text-foreground shadow-sm'
+                      ? 'bg-brand text-brand-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {option.label}
-                  <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums text-muted-foreground">
+                  <span
+                    className={`rounded-full px-1.5 text-[11px] tabular-nums ${
+                      active
+                        ? 'bg-white/20 text-brand-foreground'
+                        : 'bg-muted text-muted-foreground'
+                    }`}
+                  >
                     {option.count}
                   </span>
                 </button>
@@ -882,7 +900,7 @@ export default function TachographDemands() {
         footer={
           viewing ? (
             <>
-              {canDelete ? (
+              {canDeleteRow(viewing) ? (
                 <Button
                   variant="dangerOutline"
                   size="sm"
@@ -906,7 +924,7 @@ export default function TachographDemands() {
                   <Printer {...SF} className="h-4 w-4" />
                   {t('tachograph.demandPrint')}
                 </Button>
-                {canEdit && (
+                {canEditRow(viewing) && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -922,7 +940,7 @@ export default function TachographDemands() {
                   </Button>
                 )}
                 {/* The requester marks the demand processed (Traité)… */}
-                {demandStatus(viewing) === 'open' && canMarkDone && (
+                {demandStatus(viewing) === 'open' && canMarkDoneRow(viewing) && (
                   <Button
                     variant="secondary"
                     size="sm"
@@ -935,7 +953,7 @@ export default function TachographDemands() {
                   </Button>
                 )}
                 {/* …then the fleet manager finalises it (Terminé). */}
-                {demandStatus(viewing) === 'done' && canEdit && (
+                {demandStatus(viewing) === 'done' && canMarkClosedRow(viewing) && (
                   <Button
                     variant="secondary"
                     size="sm"

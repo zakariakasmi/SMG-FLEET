@@ -21,7 +21,7 @@ import AddUser from './pages/settings/AddUser'
 import Modal from './components/ui/Modal'
 import Button from './components/ui/Button'
 import { UnsavedChangesProvider } from './components/ui/UnsavedChangesGuard'
-import { DEMAND_ACCESS_SCOPES } from './constants/permissions'
+import { DEMAND_ACCESS_SCOPES, SETTINGS_ACCESS_SCOPES, getDefaultRoute } from './constants/permissions'
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth()
@@ -46,8 +46,9 @@ function ProtectedRoute({ children }) {
 }
 
 // `scope` is an all-of gate, `scopes` an any-of gate. `fallback` is where to
-// send a user who is signed in but lacks the permission, instead of "/".
-function PermittedRoute({ scope, scopes, fallback = '/', children }) {
+// send a user who is signed in but lacks the permission, defaulting to their
+// first permitted route.
+function PermittedRoute({ scope, scopes, fallback, children }) {
   const { can, loading } = useAuth()
 
   if (loading) {
@@ -62,19 +63,43 @@ function PermittedRoute({ scope, scopes, fallback = '/', children }) {
     )
   }
 
+  const targetFallback = fallback || getDefaultRoute(can)
+
   if (scope && !can(scope)) {
-    return <Navigate to={fallback} replace />
+    return <Navigate to={targetFallback} replace />
   }
 
   if (scopes && !scopes.some((s) => can(s))) {
-    return <Navigate to={fallback} replace />
+    return <Navigate to={targetFallback} replace />
   }
 
   return children
 }
 
+function IndexRoute() {
+  const { can, loading } = useAuth()
+
+  if (loading) {
+    return (
+      <div
+        className="min-h-screen flex items-center justify-center bg-background text-foreground"
+      >
+        <div
+          className="animate-spin rounded-full h-12 w-12 border-4 border-primary border-t-transparent"
+        />
+      </div>
+    )
+  }
+
+  if (!can('dashboard')) {
+    return <Navigate to={getDefaultRoute(can)} replace />
+  }
+
+  return <Dashboard />
+}
+
 function AdminRoute({ children }) {
-  const { isAdmin, loading } = useAuth()
+  const { isAdmin, can, loading } = useAuth()
 
   if (loading) {
     return (
@@ -89,14 +114,14 @@ function AdminRoute({ children }) {
   }
 
   if (!isAdmin) {
-    return <Navigate to="/" replace />
+    return <Navigate to={getDefaultRoute(can)} replace />
   }
 
   return children
 }
 
 function PublicRoute({ children }) {
-  const { user, loading } = useAuth()
+  const { user, can, loading } = useAuth()
 
   if (loading) {
     return (
@@ -111,7 +136,7 @@ function PublicRoute({ children }) {
   }
 
   if (user) {
-    return <Navigate to="/" replace />
+    return <Navigate to={getDefaultRoute(can)} replace />
   }
 
   return children
@@ -176,7 +201,7 @@ function AppRoutes() {
           </InactivityProvider>
         </ProtectedRoute>
       }>
-        <Route index element={<Dashboard />} />
+        <Route index element={<IndexRoute />} />
         <Route path="vehicles" element={<PermittedRoute scope="vehicles"><VehiclesList /></PermittedRoute>} />
         <Route path="vehicles/new" element={<PermittedRoute scope="addVehicles"><VehicleForm /></PermittedRoute>} />
         <Route path="vehicles/:code" element={<PermittedRoute scope="vehicles"><VehicleDetail /></PermittedRoute>} />
@@ -188,7 +213,7 @@ function AppRoutes() {
         {/* Old tab routes (due / suppliers / tariffs) are gone: send bookmarks
             back to the operations list. */}
         <Route path="tachograph/*" element={<Navigate to="/tachograph" replace />} />
-        <Route path="settings" element={<AdminRoute><Settings /></AdminRoute>} />
+        <Route path="settings" element={<PermittedRoute scopes={SETTINGS_ACCESS_SCOPES} fallback="/settings/account"><Settings /></PermittedRoute>} />
         <Route path="settings/account" element={<Settings initialTab="account" />} />
         <Route path="settings/users" element={<AdminRoute><Settings initialTab="users" /></AdminRoute>} />
         <Route path="settings/users/new" element={<AdminRoute><AddUser /></AdminRoute>} />

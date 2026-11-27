@@ -11,33 +11,35 @@ function Select({
   return <SelectPrimitive.Root data-slot="select" {...props} />
 }
 
-function SelectGroup({
+const SelectGroup = React.forwardRef(function SelectGroup({
   className,
   ...props
-}) {
+}, ref) {
   return (
     <SelectPrimitive.Group
+      ref={ref}
       data-slot="select-group"
       className={cn("scroll-my-1 p-1", className)}
       {...props}
     />
   )
-}
+})
 
-function SelectValue({
+const SelectValue = React.forwardRef(function SelectValue({
   ...props
-}) {
-  return <SelectPrimitive.Value data-slot="select-value" {...props} />
-}
+}, ref) {
+  return <SelectPrimitive.Value ref={ref} data-slot="select-value" {...props} />
+})
 
-function SelectTrigger({
+const SelectTrigger = React.forwardRef(function SelectTrigger({
   className,
   size = "default",
   children,
   ...props
-}) {
+}, ref) {
   return (
     <SelectPrimitive.Trigger
+      ref={ref}
       data-slot="select-trigger"
       data-size={size}
       className={cn(
@@ -52,21 +54,22 @@ function SelectTrigger({
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   )
-}
+})
 
-function SelectContent({
+const SelectContent = React.forwardRef(function SelectContent({
   className,
   children,
   position = "item-aligned",
   align = "center",
   ...props
-}) {
+}, ref) {
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
+        ref={ref}
         data-slot="select-content"
         data-align-trigger={position === "item-aligned"}
-        className={cn("relative z-50 max-h-[var(--radix-select-content-available-height)] min-w-[9rem] overflow-x-hidden overflow-y-auto rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95", position ==="popper"&&"data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1", className )}
+        className={cn("relative z-50 max-h-[var(--radix-select-content-available-height)] min-w-[9rem] overflow-x-hidden overflow-y-auto rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95", position === "popper" && "data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1", className)}
         position={position}
         align={align}
         {...props}
@@ -85,28 +88,30 @@ function SelectContent({
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   )
-}
+})
 
-function SelectLabel({
+const SelectLabel = React.forwardRef(function SelectLabel({
   className,
   ...props
-}) {
+}, ref) {
   return (
     <SelectPrimitive.Label
+      ref={ref}
       data-slot="select-label"
       className={cn("px-1.5 py-1 text-xs text-muted-foreground", className)}
       {...props}
     />
   )
-}
+})
 
-function SelectItem({
+const SelectItem = React.forwardRef(function SelectItem({
   className,
   children,
   ...props
-}) {
+}, ref) {
   return (
     <SelectPrimitive.Item
+      ref={ref}
       data-slot="select-item"
       className={cn(
         "relative flex w-full cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-none select-none focus:bg-accent focus:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
@@ -122,27 +127,29 @@ function SelectItem({
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
     </SelectPrimitive.Item>
   )
-}
+})
 
-function SelectSeparator({
+const SelectSeparator = React.forwardRef(function SelectSeparator({
   className,
   ...props
-}) {
+}, ref) {
   return (
     <SelectPrimitive.Separator
+      ref={ref}
       data-slot="select-separator"
       className={cn("pointer-events-none -mx-1 my-1 h-px bg-border", className)}
       {...props}
     />
   )
-}
+})
 
-function SelectScrollUpButton({
+const SelectScrollUpButton = React.forwardRef(function SelectScrollUpButton({
   className,
   ...props
-}) {
+}, ref) {
   return (
     <SelectPrimitive.ScrollUpButton
+      ref={ref}
       data-slot="select-scroll-up-button"
       className={cn(
         "z-10 flex cursor-default items-center justify-center bg-popover py-1 [&_svg:not([class*='size-'])]:size-4",
@@ -150,18 +157,18 @@ function SelectScrollUpButton({
       )}
       {...props}
     >
-      <ChevronUp
-      />
+      <ChevronUp />
     </SelectPrimitive.ScrollUpButton>
   )
-}
+})
 
-function SelectScrollDownButton({
+const SelectScrollDownButton = React.forwardRef(function SelectScrollDownButton({
   className,
   ...props
-}) {
+}, ref) {
   return (
     <SelectPrimitive.ScrollDownButton
+      ref={ref}
       data-slot="select-scroll-down-button"
       className={cn(
         "z-10 flex cursor-default items-center justify-center bg-popover py-1 [&_svg:not([class*='size-'])]:size-4",
@@ -169,11 +176,10 @@ function SelectScrollDownButton({
       )}
       {...props}
     >
-      <ChevronDown
-      />
+      <ChevronDown />
     </SelectPrimitive.ScrollDownButton>
   )
-}
+})
 
 export {
   Select,

@@ -654,18 +654,20 @@ export default function Import() {
         <button
           onClick={() => switchType('vehicles')}
           className={`flex-1 rounded-md px-4 py-2.5 text-[15px] font-medium transition-all ${
-            importType === 'vehicles' ? 'bg-primary text-primary-foreground shadow-sm' : ''
+            importType === 'vehicles'
+              ? 'bg-brand text-brand-foreground shadow-sm'
+              : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
           }`}
-          style={importType !== 'vehicles' ? { color: mutedColor } : undefined}
         >
           {t('import.vehicles')}
         </button>
         <button
           onClick={() => switchType('vehicle_updates')}
           className={`flex-1 rounded-md px-4 py-2.5 text-[15px] font-medium transition-all ${
-            importType === 'vehicle_updates' ? 'bg-primary text-primary-foreground shadow-sm' : ''
+            importType === 'vehicle_updates'
+              ? 'bg-brand text-brand-foreground shadow-sm'
+              : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
           }`}
-          style={importType !== 'vehicle_updates' ? { color: mutedColor } : undefined}
         >
           {t('import.vehicleUpdates')}
         </button>
@@ -673,9 +675,10 @@ export default function Import() {
           <button
             onClick={() => switchType('charges')}
             className={`flex-1 rounded-md px-4 py-2.5 text-[15px] font-medium transition-all ${
-              importType === 'charges' ? 'bg-primary text-primary-foreground shadow-sm' : ''
+              importType === 'charges'
+                ? 'bg-brand text-brand-foreground shadow-sm'
+                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
             }`}
-            style={importType !== 'charges' ? { color: mutedColor } : undefined}
           >
             {t('import.charges')}
           </button>

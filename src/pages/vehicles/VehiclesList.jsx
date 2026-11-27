@@ -878,9 +878,11 @@ export default function VehiclesList() {
                 {t('vehicles.addVehicle')}
               </Button>
             )}
-            <Button variant="secondary" onClick={() => navigate('/import')}>
-              {t('common.import')}
-            </Button>
+            {can('import') && (
+              <Button variant="secondary" onClick={() => navigate('/import')}>
+                {t('common.import')}
+              </Button>
+            )}
           </div>
         }
       />
@@ -930,14 +932,18 @@ export default function VehiclesList() {
         </div>
 
         <div className="flex gap-2">
-          <Button variant="secondary" onClick={() => navigate('/import')}>
-            <Upload {...SF} className="w-4 h-4 mr-2" />
-            {t('common.import')}
-          </Button>
-          <Button variant="secondary" onClick={() => navigate('/export')}>
-            <Download {...SF} className="w-4 h-4 mr-2" />
-            {t('common.export')}
-          </Button>
+          {can('import') && (
+            <Button variant="secondary" onClick={() => navigate('/import')}>
+              <Upload {...SF} className="w-4 h-4 mr-2" />
+              {t('common.import')}
+            </Button>
+          )}
+          {can('export') && (
+            <Button variant="secondary" onClick={() => navigate('/export')}>
+              <Download {...SF} className="w-4 h-4 mr-2" />
+              {t('common.export')}
+            </Button>
+          )}
           {can('addVehicles') && (
             <Button onClick={() => navigate('/vehicles/new')}>
               <Plus {...SF} className="w-4 h-4 mr-2" />
