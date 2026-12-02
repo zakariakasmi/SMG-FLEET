@@ -25,6 +25,7 @@ import { generateExcel, downloadFile, generateExportFilename } from '../../utils
 import { todayISO, operationTypeLabel, daysUntil } from '../../utils/tachograph'
 import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
+import SearchInput from '../../components/ui/SearchInput'
 import Select from '../../components/ui/Select'
 import Card from '../../components/ui/Card'
 import KpiCard from '../../components/ui/KpiCard'
@@ -1892,11 +1893,13 @@ export default function TachographOperations() {
         </div>
 
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <Input
+          <SearchInput
             ref={searchInputRef}
             placeholder={t('tachograph.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            onSearch={(val) => setSearch(val)}
+            clearLabel={t('common.close')}
           />
           <Select
             showAll

@@ -5,6 +5,7 @@ import { XClose, Truck01 as Truck, Copy01 as Duplicate } from '@untitledui/icons
 import { vehiclesApi, chargesApi } from '../../services/api'
 import {
   formatCurrency,
+  formatDate,
   getStatusBadge,
   getVehicleTypeLabel,
   getFuelTypeLabel,
@@ -221,6 +222,10 @@ export default function VehicleDrawer({ vehicle, isOpen, onClose, onChanged }) {
                         ? Number(detailVehicle.ptac).toString()
                         : '-'
                     }
+                  />
+                  <Field
+                    label={t('vehicles.purchaseDate')}
+                    value={formatDate(detailVehicle.purchase_date)}
                   />
                 </div>
               </section>

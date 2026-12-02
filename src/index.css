@@ -135,6 +135,15 @@ input[type='date']::-webkit-date-and-time-value {
   color-scheme: dark;
 }
 
+/* Keep custom clear buttons clean on search inputs without duplicate WebKit controls */
+input[type='search']::-webkit-search-decoration,
+input[type='search']::-webkit-search-cancel-button,
+input[type='search']::-webkit-search-results-button,
+input[type='search']::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 /* Subtle utility for horizontally scrollable mobile segmented bars */
 .no-scrollbar {
   -ms-overflow-style: none;

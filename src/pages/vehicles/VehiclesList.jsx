@@ -6,6 +6,7 @@ import { vehiclesApi, categoriesApi, vehicleTypesApi, fuelTypesApi } from '../..
 import { formatNumber, formatCurrency, formatDate, getStatusBadge, getVehicleTypeLabel, getFuelTypeLabel } from '../../utils/formatters'
 import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
+import SearchInput from '../../components/ui/SearchInput'
 import Select from '../../components/ui/Select'
 import Table from '../../components/ui/Table'
 import EmptyState from '../../components/ui/EmptyState'
@@ -956,12 +957,18 @@ export default function VehiclesList() {
       {/* Search + Filters */}
       <div className="rounded-lg p-4 border border-border bg-card">
         <div className="flex flex-col sm:flex-row gap-3">
-          <div className="flex-1">
-            <Input
+          <div className="flex-1 min-w-0">
+            <SearchInput
               ref={searchInputRef}
               placeholder={t('vehicles.searchPlaceholder')}
               value={liveSearch}
               onChange={(e) => updateParams({ search: e.target.value, page: '' })}
+              onSearch={(val) => {
+                if (val !== liveSearch) {
+                  updateParams({ search: val, page: '' })
+                }
+              }}
+              clearLabel={t('common.close')}
             />
           </div>
           <div className="sm:w-44">

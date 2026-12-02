@@ -151,11 +151,22 @@ export default function VehicleCombobox({
       return
     }
 
-    if (e.key === 'Enter' && open) {
-      const idx = highlightIndex >= 0 ? highlightIndex : filtered.length === 1 ? 0 : -1
-      if (idx >= 0 && idx < filtered.length) {
-        e.preventDefault()
-        handleSelect(filtered[idx])
+    if (e.key === 'Enter' && !e.nativeEvent?.isComposing) {
+      e.preventDefault()
+      if (isMobile) {
+        if (filtered.length === 1) {
+          handleSelect(filtered[0])
+        } else {
+          setOpen(true)
+        }
+        e.currentTarget.blur()
+        return
+      }
+      if (open) {
+        const idx = highlightIndex >= 0 ? highlightIndex : filtered.length === 1 ? 0 : -1
+        if (idx >= 0 && idx < filtered.length) {
+          handleSelect(filtered[idx])
+        }
       }
       return
     }
@@ -220,7 +231,7 @@ export default function VehicleCombobox({
         />
         <input
           ref={inputRef}
-          type="text"
+          type="search"
           role="combobox"
           aria-expanded={menuOpen}
           aria-autocomplete="list"

@@ -34,6 +34,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useYear } from '../../context/YearContext'
 import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
+import SearchInput from '../../components/ui/SearchInput'
 import Select from '../../components/ui/Select'
 import MultiSelect from '../../components/ui/MultiSelect'
 import Card from '../../components/ui/Card'
@@ -739,10 +740,12 @@ export default function Export() {
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Input
+        <SearchInput
           placeholder={t('export.searchPlaceholder')}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
+          onSearch={(val) => setSearchQuery(val)}
+          clearLabel={t('common.close')}
         />
         <Select
           options={years.map((y) => ({ value: y, label: y }))}

@@ -24,6 +24,7 @@ import { generateDemandPdf } from '../../utils/tachographDemandPdf'
 import { daysUntil, todayISO } from '../../utils/tachograph'
 import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
+import SearchInput from '../../components/ui/SearchInput'
 import Select from '../../components/ui/Select'
 import Card from '../../components/ui/Card'
 import KpiCard from '../../components/ui/KpiCard'
@@ -1127,11 +1128,13 @@ export default function TachographDemands() {
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1">
-            <Input
+            <SearchInput
               ref={searchInputRef}
               placeholder={t('tachograph.demandSearchPlaceholder')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              onSearch={(val) => setSearch(val)}
+              clearLabel={t('common.close')}
             />
           </div>
           {queue !== 'new' && (

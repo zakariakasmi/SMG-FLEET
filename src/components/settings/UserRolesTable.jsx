@@ -5,11 +5,9 @@ import {
   ChevronUp,
   Edit01 as Edit,
   Plus,
-  SearchSm,
   Shield01 as Shield,
   Trash01 as Trash2,
   User01 as User,
-  XClose,
 } from '@untitledui/icons'
 import {
   ALL_PERMISSION_KEYS,
@@ -20,7 +18,7 @@ import {
 } from '../../constants/permissions'
 import { Avatar, AvatarFallback } from '../ui-shadcn/avatar'
 import { Button } from '../ui-shadcn/button'
-import { Input } from '../ui-shadcn/input'
+import SearchInput from '../ui/SearchInput'
 import {
   Table,
   TableBody,
@@ -225,29 +223,16 @@ export default function UserRolesTable({
       {/* Toolbar */}
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-full sm:w-64">
-            <SearchSm
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('settings.searchUsersPlaceholder')}
-              aria-label={t('settings.searchUsersPlaceholder')}
-              className="h-9 pl-8 pr-8 text-sm"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                aria-label={t('common.close')}
-                className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
-              >
-                <XClose className="size-3.5" />
-              </button>
-            )}
-          </div>
+          <SearchInput
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onSearch={(val) => setSearch(val)}
+            placeholder={t('settings.searchUsersPlaceholder')}
+            ariaLabel={t('settings.searchUsersPlaceholder')}
+            clearLabel={t('common.close')}
+            className="sm:w-64"
+            inputClassName="h-9 py-1.5 text-[16px] sm:text-sm"
+          />
 
           <div
             role="group"

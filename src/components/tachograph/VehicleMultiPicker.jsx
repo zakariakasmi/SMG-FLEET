@@ -101,11 +101,21 @@ export default function VehicleMultiPicker({
       return
     }
 
-    if (e.key === 'Enter' && open) {
-      const idx = highlightIndex >= 0 ? highlightIndex : filtered.length > 0 ? 0 : -1
-      if (idx >= 0 && idx < filtered.length) {
-        e.preventDefault()
-        handleToggle(filtered[idx])
+    if (e.key === 'Enter' && !e.nativeEvent?.isComposing) {
+      e.preventDefault()
+      if (isMobile) {
+        setOpen(true)
+        if (filtered.length === 1) {
+          handleToggle(filtered[0])
+        }
+        e.currentTarget.blur()
+        return
+      }
+      if (open) {
+        const idx = highlightIndex >= 0 ? highlightIndex : filtered.length > 0 ? 0 : -1
+        if (idx >= 0 && idx < filtered.length) {
+          handleToggle(filtered[idx])
+        }
       }
       return
     }
@@ -215,7 +225,7 @@ export default function VehicleMultiPicker({
         />
         <input
           ref={inputRef}
-          type="text"
+          type="search"
           role="combobox"
           aria-expanded={menuOpen}
           aria-autocomplete="list"

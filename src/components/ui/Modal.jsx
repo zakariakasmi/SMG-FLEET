@@ -20,10 +20,10 @@ export default function Modal({
   scrollable = false,
 }) {
   const sizes = {
-    sm: 'max-w-md',
-    md: 'max-w-lg',
-    lg: 'max-w-2xl',
-    xl: 'max-w-4xl',
+    sm: 'sm:max-w-md',
+    md: 'sm:max-w-lg',
+    lg: 'sm:max-w-2xl',
+    xl: 'sm:max-w-3xl',
   }
 
   const backdropRef = useRef(null)

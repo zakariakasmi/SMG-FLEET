@@ -127,7 +127,19 @@ export default function ArticleCombobox({
       return
     }
 
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.nativeEvent?.isComposing) {
+      if (isMobile) {
+        e.preventDefault()
+        if (filteredOptions.length === 1 && !showCreateAction) {
+          handleSelect(filteredOptions[0])
+        } else if (filteredOptions.length === 0 && showCreateAction) {
+          handleCreate()
+        } else {
+          setOpen(true)
+        }
+        e.currentTarget.blur()
+        return
+      }
       if (open && highlightIndex >= 0 && highlightIndex < filteredOptions.length) {
         e.preventDefault()
         handleSelect(filteredOptions[highlightIndex])
@@ -226,7 +238,7 @@ export default function ArticleCombobox({
       <div className="relative" ref={anchorRef}>
         <input
           ref={inputRef}
-          type="text"
+          type="search"
           role="combobox"
           aria-expanded={menuOpen}
           aria-autocomplete="list"
